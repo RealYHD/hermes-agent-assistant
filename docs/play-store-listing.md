@@ -91,7 +91,7 @@ This app is a community project and is not affiliated with or endorsed by NousRe
 Paste into Play Console → **What's new** (≤500 characters):
 
 ```
-v1.25.0 - Old-Theme Sweep
+v0.6.0 - Old-Theme Sweep
 
 Getting-started screens now show the current brand mark in your theme's colors.
 ```
