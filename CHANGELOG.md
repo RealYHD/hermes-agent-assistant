@@ -11,7 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 * **release:** regenerate package-lock.json with npm 10 ([8dbc3c5](https://github.com/RealYHD/hermes-agent-assistant/commit/8dbc3c5e3cd0e0a44d66a427b4cadd358e542606))
 
-## [1.20.0] - 2027-01-01
+## [Android 1.20.0] - 2027-01-01
 
 First RealYHD fork release. Restores chat and session control against
 Hermes gateway v1.1.2+ and switches the Android release pipeline to
