@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Plugin 1.14.2]
+## [Plugin 1.14.2] - 2027-01-01
 
 
 ### Bug Fixes
