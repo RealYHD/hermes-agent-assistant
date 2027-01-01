@@ -1,0 +1,51 @@
+name: Android Visual Check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download latest sideload APK
+        run: |
+          set -e
+          TAG=$(curl -s 'https://api.github.com/repos/RealYHD/hermes-agent-assistant/releases?per_page=15' \
+            | jq -r '[.[] | select(.tag_name | startswith("android-v"))][0].tag_name' | sed 's/android-v//')
+          echo "tag=$TAG"
+          curl -sL -o /tmp/app.apk \
+            "https://github.com/RealYHD/hermes-agent-assistant/releases/download/android-v$TAG/hermes-agent-assistant-$TAG-sideload-release.apk"
+          ls -la /tmp/app.apk
+
+      - name: Boot emulator, capture shots
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_5
+          disableAnimations: true
+          script: |
+            set -e
+            adb wait-for-device
+            adb install -r /tmp/app.apk
+            adb shell monkey -p com.axiomlabs.hermesrelay.sideload -c android.intent.category.LAUNCHER 1
+            sleep 12
+            adb exec-out screencap -p > "$GITHUB_WORKSPACE/shot-01-launch-light.png"
+            adb shell cmd uimode night yes
+            sleep 6
+            adb exec-out screencap -p > "$GITHUB_WORKSPACE/shot-02-launch-dark.png"
+            adb shell input keyevent KEYCODE_BACK
+            sleep 4
+            adb exec-out screencap -p > "$GITHUB_WORKSPACE/shot-03-after-back-dark.png"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: visual-check
+          path: |
+            shot-*.png
