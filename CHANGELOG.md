@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Android 1.22.0] - 2027-01-01
+
+### Changed
+
+- New adaptive launcher icon: Nous Girl ink mark holding a clipboard with a black checkmark on off-white `#F7F5F0`; replaces the Chevron Compass foreground.
+
 ## [Android 1.21.0] - 2027-01-01
 
 ### Changed
