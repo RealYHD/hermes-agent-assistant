@@ -2,6 +2,22 @@
   "schema": 3,
   "versions": [
     {
+      "version": "1.24.0",
+      "title": "Onboarding Re-themed",
+      "date": "2027-01-01",
+      "summary": "First-run setup now follows the selected brand theme: onboarding accents, gradient, status dot, and hero tints read the active palette, and the sphere intro and splash already follow light/dark.",
+      "changes": [
+        {
+          "id": "onboarding-theme-hook",
+          "kind": "improved",
+          "title": "Onboarding hooked into the theme",
+          "summary": "Onboarding accent, CTA gradient, status dot, and hero tints read the active palette via RelayRefresh instead of hardcoded purple/green — first-run setup matches the brand in light and dark.",
+          "highlight": true
+        }
+      ],
+      "playNotes": "First-run setup now follows your theme: onboarding accents and tints match the active brand theme."
+    },
+    {
       "version": "1.23.0",
       "title": "Nous Ink Brand",
       "date": "2027-01-01",

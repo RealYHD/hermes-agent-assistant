@@ -1,26 +1,24 @@
-# Hermes Agent Assistant Android v1.23.0
+# Hermes Agent Assistant Android v1.24.0
 
 **Release Date:** January 1, 2027
 
 ## Download
 
-> Installing on your phone? Download the sideload APK attached to this release and tap it. This fork is **sideload-only** — there is no Play distribution. Android may show a warning on first install because the build is debug-signed unless a release keystore is configured in CI.
+> Installing on your phone? Download the sideload APK attached to this release and tap it. This fork is **sideload-only** — there is no Play distribution. Builds since 1.23.0 are signed with the stable release keystore, so updates install over previous stable-key builds without uninstalling.
 
 Verify the download against `SHA256SUMS.txt`.
 
 ## Summary
 
-The app adopts the **Nous Ink** identity from the launcher mark: a warm paper-light theme and an ink-dark inversion become the default brand, with an electric-blue accent on interactive elements and on every notification channel. App-identity copy is refreshed across headers, onboarding, and channel descriptions.
+First-run setup now follows the selected brand theme: onboarding accents, the CTA gradient, the status dot, and hero tints read the active palette instead of hardcoded purple. The sphere intro and the system splash already follow light/dark.
 
 ## Changed
 
-- New default brand theme **Nous Ink**: paper `#F7F5F0` light surfaces with near-black ink, ink `#0B0B0D` dark inversion with cream glyphs, electric-blue `#0E18D6` accent; system splash follows day/night.
-- Notification channels tinted with the brand accent (light and night variants): chat interactions, triggers, proactive messages, turn-complete, wake word, keep-alive, dashboard sign-in.
-- Brand copy pass: header title, onboarding skip-setup text, and keep-alive description now say Hermes Agent Assistant; Relay remains the power-tool pairing feature name.
-- Everything else carries over from 1.22.0 (launcher icon, rename, gateway-compatibility fixes).
+- Onboarding hooked into the active theme: accent, CTA gradient (Electric → ElectricMuted), status dot, and hero icon tints follow the brand palette in light and dark.
+- Everything else carries over from 1.23.0 (Nous Ink default brand, branded notification accents, release-signed APKs).
 
 ## Install / Verify
 
-- App version: **1.23.0** (versionCode **64**).
+- App version: **1.24.0** (versionCode **65**).
 - Requires a Hermes gateway v1.1.2+ (session-authority aware). Legacy gateways keep the pre-authority frame behavior.
-- If a differently-signed previous build is installed (e.g. an upstream debug build), uninstall it first — signature mismatch blocks update installs.
+- Signed with the stable release keystore since 1.23.0 — no uninstall needed to update from a stable-key build.

@@ -1,9 +1,7 @@
-v1.23.0 - Nous Ink Brand
+v1.24.0 - Onboarding Re-themed
 
 Summary
-* The app adopts the Nous Ink identity: a paper-light and ink-dark default brand theme, notification channels tinted with the brand accent, and an app-identity copy pass across headers, onboarding, and channel descriptions.
+* First-run setup now follows the selected brand theme: onboarding accents, gradient, status dot, and hero tints read the active palette, and the sphere intro and splash already follow light/dark.
 
 Highlights
-* Nous Ink default theme — New default brand preset matching the launcher mark: warm paper light theme, ink-dark inversion, electric-blue accent; the system splash follows day/night.
-* Branded notifications — Every notification channel (chat interactions, triggers, proactive, turn-complete, wake word, keep-alive, sign-in) carries the brand accent, light and night variants.
-* Brand copy pass — Header title, onboarding, and the keep-alive channel description now say Hermes Agent Assistant; Relay stays the power-tool pairing feature name.
+* Onboarding hooked into the theme — Onboarding accent, CTA gradient, status dot, and hero tints read the active palette via RelayRefresh instead of hardcoded purple/green — first-run setup matches the brand in light and dark.
