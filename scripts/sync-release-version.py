@@ -39,7 +39,7 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 # Normalize the freshly written top heading to this repo's convention
 # (`## [Plugin X.Y.Z] - date`) so release-plugin.yml's heading check passes.
 CHANGELOG_HEADING_RE = re.compile(
-    r"^## \[(\d+\.\d+\.\d+(?:-[a-zA-Z0-9.]+)?)\]\([^)]*\) \(\d{4}-\d{2}-\d{2}\)",
+    r"^## \[(\d+\.\d+\.\d+(?:-[a-zA-Z0-9.]+)?)\]\([^)]*\) \((\d{4}-\d{2}-\d{2})\)",
     re.MULTILINE,
 )
 
@@ -104,7 +104,9 @@ def rewrite_changelog_heading(version: str) -> None:
             file=sys.stderr,
         )
         raise SystemExit(1)
-    updated = CHANGELOG_HEADING_RE.sub(f"## [Plugin {version}]", text, count=1)
+    updated = CHANGELOG_HEADING_RE.sub(
+        f"## [Plugin {version}] - {match.group(2)}", text, count=1
+    )
     path.write_text(updated, encoding="utf-8")
     print(f"  [ok] CHANGELOG.md heading -> ## [Plugin {version}]")
 
