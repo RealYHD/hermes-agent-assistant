@@ -2,6 +2,36 @@
   "schema": 3,
   "versions": [
     {
+      "version": "1.23.0",
+      "title": "Nous Ink Brand",
+      "date": "2027-01-01",
+      "summary": "The app adopts the Nous Ink identity: a paper-light and ink-dark default brand theme, notification channels tinted with the brand accent, and an app-identity copy pass across headers, onboarding, and channel descriptions.",
+      "changes": [
+        {
+          "id": "nous-ink-theme",
+          "kind": "improved",
+          "title": "Nous Ink default theme",
+          "summary": "New default brand preset matching the launcher mark: warm paper light theme, ink-dark inversion, electric-blue accent; the system splash follows day/night.",
+          "highlight": true
+        },
+        {
+          "id": "notif-brand",
+          "kind": "improved",
+          "title": "Branded notifications",
+          "summary": "Every notification channel (chat interactions, triggers, proactive, turn-complete, wake word, keep-alive, sign-in) carries the brand accent, light and night variants.",
+          "highlight": true
+        },
+        {
+          "id": "brand-copy",
+          "kind": "improved",
+          "title": "Brand copy pass",
+          "summary": "Header title, onboarding, and the keep-alive channel description now say Hermes Agent Assistant; Relay stays the power-tool pairing feature name.",
+          "highlight": true
+        }
+      ],
+      "playNotes": "New Nous Ink default theme (paper light / ink dark with electric-blue accent), branded notification accents, and a brand copy pass."
+    },
+    {
       "version": "1.22.0",
       "title": "New App Icon",
       "date": "2027-01-01",
