@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Android 1.24.0] - 2027-01-01
+
+### Changed
+
+- Onboarding (first-run setup) hooked into the active theme: accent, CTA gradient, status dot, and hero tints follow the brand palette in light and dark.
+
 ## [Android 1.23.0] - 2027-01-01
 
 ### Changed
