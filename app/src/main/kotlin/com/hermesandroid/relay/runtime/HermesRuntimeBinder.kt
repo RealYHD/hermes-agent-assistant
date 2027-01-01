@@ -224,6 +224,7 @@ internal class HermesRuntimeBinder(
         chat.profileSessionArchiver = connection::setSessionArchived
         chat.onSessionChanged = connection::saveLastSessionId
         chat.onFreshDraftSelected = connection::saveFreshDraft
+        chat.onSessionArchived = { connection.retireArchivedLastSessionPointer(it, archived = true) }
         chat.setDemoModeWiring(
             isDemo = { connection.isDemoMode.value },
             handler = { connection.chatHandler },

@@ -35,6 +35,20 @@ class MainActivity : AppCompatActivity() {
     private val connectionViewModel: ConnectionViewModel
         get() = (applicationContext as HermesRelayApp).runtime.connectionViewModel
 
+    /**
+     * Nav routes this task's Intent has already navigated to (issue #917).
+     *
+     * `Intent.removeExtra` only mutates the in-process copy: a process-death
+     * restore from Recents re-delivers the system server's original launch
+     * Intent — extras and all — and runs `onCreate` again, and an
+     * `onNewIntent`-delivered Intent can likewise be re-delivered verbatim
+     * after the process dies. Remembering what we consumed in the saved
+     * instance state makes consumption idempotent across both configuration
+     * re-creation and process death, while a genuinely fresh delivery through
+     * [onNewIntent] always consumes (see [consumeNavRouteIntent]).
+     */
+    private val consumedNavRoutes = LinkedHashSet<String>()
+
     // === PHASE3-bridge-ui-followup: MediaProjection consent flow ===
     // ActivityResultLauncher for the system screen-capture consent dialog.
     // Must be registered BEFORE the activity reaches STARTED state, hence
@@ -127,6 +141,9 @@ class MainActivity : AppCompatActivity() {
         // specific Compose route on launch. The actual navigation happens
         // in RelayApp's NavRouteRequest collector — we just pump the request
         // into the SharedFlow here.
+        savedInstanceState
+            ?.getStringArrayList(STATE_CONSUMED_NAV_ROUTES)
+            ?.let { routes -> consumedNavRoutes.addAll(routes) }
         consumeNavRouteIntent(intent)
         consumeSharedContentIntent(intent)
         val consumedAssistantActivation =
@@ -154,20 +171,45 @@ class MainActivity : AppCompatActivity() {
         // PendingIntent re-launches us, the new intent comes through here
         // instead of onCreate. RelayApp's collector handles both cases.
         setIntent(intent)
-        consumeNavRouteIntent(intent)
+        // A delivered Intent is a fresh request by definition: the system only
+        // calls this for a genuinely new launch, so it bypasses the re-create
+        // latch below.
+        consumeNavRouteIntent(intent, freshDelivery = true)
         consumeSharedContentIntent(intent)
         com.hermesandroid.relay.assistant.AssistantSessionProtocol.consumeActivation(this, intent)
         // === END PHASE3-safety-rails-followup ===
     }
 
-    private fun consumeNavRouteIntent(intent: Intent?) {
+    /** [onCreate] entry point: the launch Intent may be a replayed copy. */
+    private fun consumeNavRouteIntent(intent: Intent?) =
+        consumeNavRouteIntent(intent, freshDelivery = false)
+
+    private fun consumeNavRouteIntent(intent: Intent?, freshDelivery: Boolean) {
         val route = intent?.getStringExtra(EXTRA_NAV_ROUTE) ?: return
         if (route.isBlank()) return
-        if (NavRouteRequest.tryRequest(route)) {
-            // A configuration recreation reuses this Intent. Once queued, the
-            // notification must not redirect the user a second time.
-            intent.removeExtra(EXTRA_NAV_ROUTE)
+        // Re-creation re-runs onCreate with the same launch Intent: a
+        // configuration change hands back the in-process copy (whose extra
+        // [removeExtra] already stripped), while a process-death restore from
+        // Recents hands back the system server's original copy, extras and
+        // all. Only a route this task has never handled may navigate again.
+        if (!freshDelivery && route in consumedNavRoutes) return
+        // Consume exactly once: strip the extra AND republish the cleaned
+        // Intent, then latch the route, so neither copy of the Intent can hand
+        // the same request to RelayApp a second time.
+        intent.removeExtra(EXTRA_NAV_ROUTE)
+        setIntent(intent)
+        if (consumedNavRoutes.add(route) && consumedNavRoutes.size > MAX_CONSUMED_NAV_ROUTES) {
+            consumedNavRoutes.remove(consumedNavRoutes.first())
         }
+        NavRouteRequest.tryRequest(route)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putStringArrayList(
+            STATE_CONSUMED_NAV_ROUTES,
+            ArrayList(consumedNavRoutes),
+        )
     }
 
     private fun consumeSharedContentIntent(intent: Intent?) {
@@ -283,6 +325,13 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "MainActivity"
+
+        /** Saved-instance-state slot for [consumedNavRoutes] (see the field). */
+        private const val STATE_CONSUMED_NAV_ROUTES =
+            "com.hermesandroid.relay.STATE_CONSUMED_NAV_ROUTES"
+
+        /** Bound the persisted latch; one task rarely sees this many deep links. */
+        private const val MAX_CONSUMED_NAV_ROUTES = 16
 
         /**
          * Intent extra carrying a Compose nav route. Set by foreground services

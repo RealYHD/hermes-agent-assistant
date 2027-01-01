@@ -811,6 +811,13 @@ class ChatViewModel : ViewModel() {
     /** Callback to persist session ID — set by RelayApp */
     var onSessionChanged: ((String?) -> Unit)? = null
 
+    /**
+     * Fired after a session's `archived` flag was written successfully, with
+     * the session id — set by the runtime binder so the owner can retire a
+     * last-session pointer aimed at the now-archived row (issue #917).
+     */
+    var onSessionArchived: ((String) -> Unit)? = null
+
     /** Capture a voice-session receipt at live admission, never during history replay. */
     internal var gatewayInboundSpeechReceiver: (() -> ((String) -> Unit)?)? = null
     var onFreshDraftSelected: ((String?, SessionTransport) -> Unit)? = null
@@ -6513,6 +6520,7 @@ class ChatViewModel : ViewModel() {
             },
             apiWrite = { apiClient?.setSessionArchived(sessionId, archived) == true },
             errorContext = "archive_profile_session",
+            onApplied = { id -> onSessionArchived?.invoke(id) },
         )
     }
 
@@ -6523,6 +6531,7 @@ class ChatViewModel : ViewModel() {
         profileWrite: suspend () -> Boolean,
         apiWrite: suspend () -> Boolean,
         errorContext: String,
+        onApplied: ((String) -> Unit)? = null,
     ) {
         val handler = chatHandler ?: return
         if (streamingEndpoint != "gateway" && apiClient == null) return
@@ -6546,6 +6555,7 @@ class ChatViewModel : ViewModel() {
             if (sessionFlagMutationRevisions[revisionKey] != revision) return@launch
             if (success) {
                 refreshSessions()
+                if (target) onApplied?.invoke(sessionId)
             } else {
                 localUpdate(handler, !target)
                 emitError(
