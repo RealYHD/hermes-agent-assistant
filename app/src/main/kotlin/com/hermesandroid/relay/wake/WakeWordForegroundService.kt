@@ -8,6 +8,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
+import com.hermesandroid.relay.notifications.NotificationBrand
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
@@ -345,6 +346,7 @@ class WakeWordForegroundService : Service() {
             ).apply {
                 description = getString(R.string.wake_word_notification_channel_desc)
                 setShowBadge(false)
+                color = NotificationBrand.accent(this@WakeWordForegroundService)
             }
         )
     }

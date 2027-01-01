@@ -130,6 +130,7 @@ object TurnCompleteNotifier {
             description = "Notifies when Hermes finishes responding while the app is in the background."
             // Unlike bridge_auto_disable, a reply badge is desirable.
             setShowBadge(true)
+            color = NotificationBrand.accent(context)
         }
         nm.createNotificationChannel(channel)
     }

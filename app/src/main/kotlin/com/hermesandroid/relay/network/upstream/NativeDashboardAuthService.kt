@@ -8,6 +8,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import com.hermesandroid.relay.notifications.NotificationBrand
 import android.content.pm.ServiceInfo
 import android.os.Binder
 import android.os.Build
@@ -34,7 +35,10 @@ class NativeDashboardAuthService : Service() {
             val manager = getSystemService(NotificationManager::class.java)
             manager.createNotificationChannel(
                 NotificationChannel(CHANNEL_ID, getString(R.string.dashboard_sign_in), NotificationManager.IMPORTANCE_LOW)
-                    .apply { setShowBadge(false) },
+                    .apply {
+                        setShowBadge(false)
+                        color = NotificationBrand.accent(this@NativeDashboardAuthService)
+                    },
             )
             val notification = NotificationCompat.Builder(this@NativeDashboardAuthService, CHANNEL_ID)
                 .setSmallIcon(R.mipmap.ic_launcher)

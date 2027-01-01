@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import com.hermesandroid.relay.notifications.NotificationBrand
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
@@ -327,8 +328,9 @@ class GatewayKeepAliveService : Service() {
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_LOW).apply {
                 description =
-                    "Shows while Hermes keeps its connection open in the background so messages and live features stay responsive."
+                    "Shows while Hermes Agent Assistant keeps its connection open in the background so messages and live features stay responsive."
                 setShowBadge(false)
+                color = NotificationBrand.accent(this@GatewayKeepAliveService)
             },
         )
     }
