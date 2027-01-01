@@ -23,6 +23,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.jsonPrimitive
+import java.util.UUID
 import okhttp3.OkHttpClient
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -46,6 +47,36 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * One scripted `session.mutate` reply: a success [result], or a typed refusal
+ * ([errorCode] / [errorMessage] / [errorData]) shaped like upstream's
+ * `AuthorityRefusal` wire error (`gateway/session_controls.py::_refusal_data`).
+ */
+class ScriptedRpcReply(
+    private val result: JsonObject? = null,
+    private val errorCode: Int? = null,
+    private val errorMessage: String? = null,
+    private val errorData: JsonObject? = null,
+) {
+    fun replyFrame(id: Long): JsonObject = if (result != null) {
+        buildJsonObject {
+            put("jsonrpc", "2.0")
+            put("id", id)
+            put("result", result)
+        }
+    } else {
+        buildJsonObject {
+            put("jsonrpc", "2.0")
+            put("id", id)
+            put("error", buildJsonObject {
+                put("code", errorCode ?: 4001)
+                put("message", errorMessage ?: "refused")
+                errorData?.let { put("data", it) }
+            })
+        }
+    }
+}
 
 /**
  * [GatewayChatClient] wire tests against a scripted fake tui_gateway:
@@ -264,6 +295,22 @@ class GatewayClientHarness(
     @Volatile
     var suppressGatewayReady: Boolean = false
 
+    // --- v1.1.2 session authority dialect (all default-off: legacy scripts unchanged) ---
+
+    /** When true, the auto-sent `gateway.ready` advertises `session_authority`. */
+    @Volatile
+    var advertiseSessionAuthority: Boolean = false
+
+    /** CAS fences stamped onto session.create / session.resume results; null omits them. */
+    @Volatile
+    var sessionRevision: Long? = null
+
+    @Volatile
+    var sessionGeneration: Long? = null
+
+    /** One-shot scripted `session.mutate` replies, consumed in arrival order. */
+    val sessionMutateScript: ConcurrentLinkedQueue<ScriptedRpcReply> = ConcurrentLinkedQueue()
+
     private val wsListener = object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
             serverSockets.add(webSocket)
@@ -283,6 +330,13 @@ class GatewayClientHarness(
             val params = frame["params"] as? JsonObject ?: JsonObject(emptyMap())
             rpcLog.add(method to params)
             if (!autoRespondEnabled) return
+            if (method == "session.mutate") {
+                val scripted = sessionMutateScript.poll()
+                if (scripted != null) {
+                    webSocket.send(scripted.replyFrame(id.toLong()).toString())
+                    return
+                }
+            }
             if (method in suppressAckMethods) {
                 pendingAcks.add(PendingAck(webSocket, method, id.toLong()))
                 return
@@ -334,6 +388,8 @@ class GatewayClientHarness(
                 "session.create" -> buildJsonObject {
                     put("session_id", "live-1")
                     put("stored_session_id", "20260612_120000_abc123")
+                    sessionRevision?.let { put("revision", it) }
+                    sessionGeneration?.let { put("execution_generation", it) }
                     if (!omitSessionProfileMetadata) {
                         put("info", buildJsonObject {
                             put(
@@ -610,6 +666,10 @@ class GatewayClientHarness(
     private val autoRespondEnabled = autoRespond
 
     private fun recoveryPayload(sessionId: String, requestedProfile: String? = null): JsonObject = buildJsonObject {
+        // Top-level CAS fences: the resume reply's `info` block never carries
+        // them, and `applySessionResultInfo` reads the reply's TOP level.
+        sessionRevision?.let { put("revision", it) }
+        sessionGeneration?.let { put("execution_generation", it) }
         recoveryClarify?.let { put("pending_clarify", it) }
         recoveryOpenRequests?.let { put("open_requests", it) }
         put("session_id", sessionId)
@@ -709,7 +769,12 @@ class GatewayClientHarness(
     }
 
     fun sendGatewayReady(webSocket: WebSocket) {
-        webSocket.send(eventFrame("gateway.ready", null, null))
+        val payload = if (advertiseSessionAuthority) {
+            buildJsonObject { put("session_authority", true) }
+        } else {
+            null
+        }
+        webSocket.send(eventFrame("gateway.ready", payload, null))
     }
 
     fun awaitRpc(method: String): JsonObject {
@@ -4737,6 +4802,222 @@ class GatewayChatClientTest {
         assertFalse(submit.containsKey("truncate_before_user_ordinal"))
         assertFalse(submit.containsKey("confirm_truncate"))
         assertFalse(submit.containsKey("confirm_empty_truncate"))
+    }
+
+    // --- v1.1.2 session authority (gateway.ready advertises session_authority) ---
+
+    @Test
+    fun `authority submit carries a submission id while the legacy frame stays bare`() {
+        harness.advertiseSessionAuthority = true
+        val r = Recorder()
+        client.sendTurn(null, "authority hello", null, r.callbacks) { r.preflightFailures += it }
+        harness.awaitServerSocket()
+        val submit = harness.awaitRpc("prompt.submit")
+        val submissionId = (submit["submission_id"] as? JsonPrimitive)?.contentOrNull
+        assertFalse("authority submit must carry a submission id", submissionId.isNullOrBlank())
+        assertTrue(
+            "submission_id must be a per-send UUID",
+            runCatching { UUID.fromString(submissionId.orEmpty()) }.isSuccess,
+        )
+        assertFalse(submit.containsKey("confirm_truncate"))
+        assertFalse(submit.containsKey("truncate_before_user_ordinal"))
+        assertFalse(submit.containsKey("truncate_before_row_id"))
+        assertTrue(r.preflightFailures.isEmpty())
+    }
+
+    @Test
+    fun `legacy submit keeps its exact pre-authority frame`() {
+        val r = Recorder()
+        client.sendTurn(
+            sessionId = null,
+            text = "edited message",
+            newSessionTitle = null,
+            callbacks = r.callbacks,
+            truncateBeforeUserOrdinal = 2,
+            onPreflightFailure = { r.preflightFailures += it },
+        )
+        val submit = harness.awaitRpc("prompt.submit")
+        assertFalse(submit.containsKey("submission_id"))
+        assertEquals(2, (submit["truncate_before_user_ordinal"] as? JsonPrimitive)?.intOrNull)
+        assertEquals(true, (submit["confirm_truncate"] as? JsonPrimitive)?.booleanOrNull)
+        assertTrue(r.preflightFailures.isEmpty())
+    }
+
+    @Test
+    fun `authority edit fences a row-id rewind before the plain submit`() {
+        harness.advertiseSessionAuthority = true
+        harness.sessionRevision = 7L
+        harness.sessionGeneration = 3L
+        val r = Recorder()
+        client.sendTurn(
+            sessionId = "stored-1",
+            text = "edited message",
+            newSessionTitle = null,
+            callbacks = r.callbacks,
+            truncateBeforeUserOrdinal = 2,
+            truncateBeforeRowId = 73L,
+            onPreflightFailure = { r.preflightFailures += it },
+        )
+        harness.awaitServerSocket()
+        val rewind = harness.awaitRpc("session.mutate")
+        assertEquals("rewind", (rewind["operation"] as? JsonPrimitive)?.contentOrNull)
+        assertEquals("live-resumed", (rewind["session_id"] as? JsonPrimitive)?.contentOrNull)
+        assertEquals(7L, (rewind["expected_revision"] as? JsonPrimitive)?.longOrNull)
+        assertEquals(3L, (rewind["expected_generation"] as? JsonPrimitive)?.longOrNull)
+        assertFalse(
+            "session.mutate needs a non-blank request_id receipt key",
+            (rewind["request_id"] as? JsonPrimitive)?.contentOrNull.isNullOrBlank(),
+        )
+        val payload = rewind["payload"] as JsonObject
+        assertEquals(73L, (payload["target_message_id"] as? JsonPrimitive)?.longOrNull)
+        val submit = harness.awaitRpc("prompt.submit")
+        assertTrue(
+            "the fenced rewind must land before the submit",
+            harness.rpcLog.indexOfFirst { it.first == "session.mutate" } <
+                harness.rpcLog.indexOfFirst { it.first == "prompt.submit" },
+        )
+        // Canonical submit contract is extra=forbid: no legacy truncate keys.
+        assertFalse(submit.containsKey("confirm_truncate"))
+        assertFalse(submit.containsKey("truncate_before_user_ordinal"))
+        assertFalse(submit.containsKey("truncate_before_row_id"))
+        assertFalse(submit.containsKey("confirm_empty_truncate"))
+        assertFalse((submit["submission_id"] as? JsonPrimitive)?.contentOrNull.isNullOrBlank())
+        assertTrue(r.preflightFailures.isEmpty())
+    }
+
+    @Test
+    fun `authority ordinal-only cut fails preflight without touching the wire`() {
+        harness.advertiseSessionAuthority = true
+        harness.sessionRevision = 7L
+        harness.sessionGeneration = 3L
+        val r = Recorder()
+        client.sendTurn(
+            sessionId = "stored-1",
+            text = "edited message",
+            newSessionTitle = null,
+            callbacks = r.callbacks,
+            truncateBeforeUserOrdinal = 2,
+            onPreflightFailure = { r.preflightFailures += it },
+        )
+        harness.awaitServerSocket()
+        harness.awaitRpc("session.resume")
+        awaitCondition { r.preflightFailures.isNotEmpty() }
+        assertEquals(
+            "This message is not saved yet; wait for it to settle, then edit it again",
+            r.preflightFailures.first(),
+        )
+        assertTrue(harness.rpcLog.none { it.first == "session.mutate" })
+        assertTrue(harness.rpcLog.none { it.first == "prompt.submit" })
+    }
+
+    @Test
+    fun `authority model pick travels as a fenced session mutation`() {
+        harness.advertiseSessionAuthority = true
+        harness.sessionRevision = 7L
+        harness.sessionGeneration = 3L
+        val r = Recorder()
+        client.sendTurn("stored-1", "hi", null, r.callbacks) { r.preflightFailures += it }
+        harness.awaitServerSocket()
+        harness.awaitRpc("session.resume")
+        harness.awaitRpc("prompt.submit")
+
+        val result = runBlocking { client.setModel("grok-4.3 --provider xai") }
+
+        assertTrue(result.exceptionOrNull()?.message, result.isSuccess)
+        val mutate = harness.awaitRpc("session.mutate")
+        assertEquals("model", (mutate["operation"] as? JsonPrimitive)?.contentOrNull)
+        assertEquals("live-resumed", (mutate["session_id"] as? JsonPrimitive)?.contentOrNull)
+        assertEquals(7L, (mutate["expected_revision"] as? JsonPrimitive)?.longOrNull)
+        assertEquals(3L, (mutate["expected_generation"] as? JsonPrimitive)?.longOrNull)
+        assertFalse((mutate["request_id"] as? JsonPrimitive)?.contentOrNull.isNullOrBlank())
+        val payload = mutate["payload"] as JsonObject
+        assertEquals("grok-4.3", (payload["model"] as? JsonPrimitive)?.contentOrNull)
+        assertEquals("xai", (payload["provider"] as? JsonPrimitive)?.contentOrNull)
+        assertFalse(payload.containsKey("confirm"))
+        assertTrue(harness.rpcLog.none { it.first == "config.set" })
+        assertEquals("grok-4.3", (result.getOrThrow()["value"] as? JsonPrimitive)?.contentOrNull)
+    }
+
+    @Test
+    fun `authority model revision conflict retries exactly once at the fresh fences`() {
+        harness.advertiseSessionAuthority = true
+        harness.sessionRevision = 7L
+        harness.sessionGeneration = 3L
+        val r = Recorder()
+        client.sendTurn("stored-1", "hi", null, r.callbacks) { r.preflightFailures += it }
+        harness.awaitServerSocket()
+        harness.awaitRpc("session.resume")
+        harness.awaitRpc("prompt.submit")
+
+        harness.sessionMutateScript.add(
+            ScriptedRpcReply(
+                errorCode = 4001,
+                errorMessage = "revision_conflict",
+                errorData = buildJsonObject {
+                    put("reason", "revision_conflict")
+                    put("revision", 42)
+                    put("execution_generation", 9)
+                },
+            ),
+        )
+
+        val result = runBlocking { client.setModel("grok-4.3") }
+
+        assertTrue(result.exceptionOrNull()?.message, result.isSuccess)
+        val mutates = harness.awaitRpcCount("session.mutate", 2)
+        assertEquals(7L, (mutates[0]["expected_revision"] as? JsonPrimitive)?.longOrNull)
+        assertEquals(42L, (mutates[1]["expected_revision"] as? JsonPrimitive)?.longOrNull)
+        assertEquals(9L, (mutates[1]["expected_generation"] as? JsonPrimitive)?.longOrNull)
+        assertEquals(
+            "the exact retry must replay the same request id",
+            (mutates[0]["request_id"] as JsonPrimitive).content,
+            (mutates[1]["request_id"] as JsonPrimitive).content,
+        )
+        Thread.sleep(150)
+        assertEquals(2, harness.rpcLog.count { it.first == "session.mutate" })
+        assertTrue(harness.rpcLog.none { it.first == "config.set" })
+    }
+
+    @Test
+    fun `guarded authority model pick holds its confirm token for the confirmed resend`() {
+        harness.advertiseSessionAuthority = true
+        harness.sessionRevision = 7L
+        harness.sessionGeneration = 3L
+        val r = Recorder()
+        client.sendTurn("stored-1", "hi", null, r.callbacks) { r.preflightFailures += it }
+        harness.awaitServerSocket()
+        harness.awaitRpc("session.resume")
+        harness.awaitRpc("prompt.submit")
+
+        harness.sessionMutateScript.add(
+            ScriptedRpcReply(
+                result = buildJsonObject {
+                    put("status", "confirmation_required")
+                    put("confirm_required", true)
+                    put("confirm", "tok-1")
+                    put("confirm_message", "expensive model")
+                },
+            ),
+        )
+
+        val first = runBlocking { client.setModel("grok-4.3 --provider xai") }
+        assertTrue(first.exceptionOrNull()?.message, first.isSuccess)
+        assertEquals(
+            "confirmation_required",
+            (first.getOrThrow()["status"] as? JsonPrimitive)?.contentOrNull,
+        )
+        val initial = harness.awaitRpc("session.mutate")
+        assertFalse((initial["payload"] as JsonObject).containsKey("confirm"))
+
+        val second = runBlocking {
+            client.setModel("grok-4.3 --provider xai", confirmSelection = true)
+        }
+        assertTrue(second.exceptionOrNull()?.message, second.isSuccess)
+        val resent = harness.awaitRpcCount("session.mutate", 2).last()
+        val resentPayload = resent["payload"] as JsonObject
+        assertEquals("tok-1", (resentPayload["confirm"] as? JsonPrimitive)?.contentOrNull)
+        assertEquals("grok-4.3", (resentPayload["model"] as? JsonPrimitive)?.contentOrNull)
+        assertEquals("xai", (resentPayload["provider"] as? JsonPrimitive)?.contentOrNull)
     }
 
     @Test
