@@ -314,6 +314,59 @@ object BrandPalettes {
         lineStrong = Color(0x47F7F6F0),
     )
 
+    /**
+     * Nous Ink, light — the launcher mark's ink-on-paper identity: warm off-white
+     * paper, near-black ink, electric-blue accent for interactive elements.
+     */
+    val NousInkLight = BrandPalette(
+        isDark = false,
+        ink = Color(0xFF141414),
+        paper = Color(0xFF262626),
+        muted = Color(0xFF5C5C5C),
+        dim = Color(0xFF8A8A8A),
+        background = Color(0xFFF7F5F0),
+        surfaceLowest = Color(0xFFFFFFFF),
+        surfaceLow = Color(0xFFF0EEE8),
+        navy = Color(0xFFECEAE3),
+        navy2 = Color(0xFFE4E2DA),
+        navy3 = Color(0xFFDAD8D0),
+        relay = Color(0xFF3D4BC9),
+        purple = Color(0xFF6B4BE0),
+        electric = Color(0xFF0E18D6),
+        electricMuted = Color(0xFF4F5BD5),
+        cyan = Color(0xFF58A6D6),
+        green = Color(0xFF2E9E4F),
+        amber = Color(0xFFD99A2B),
+        danger = Color(0xFFD64550),
+        line = Color(0x24141414),
+        lineStrong = Color(0x47141414),
+    )
+
+    /** Nous Ink, dark — the paper inverted: near-black ink paper, cream glyphs. */
+    val NousInkDark = BrandPalette(
+        isDark = true,
+        ink = Color(0xFFF7F5F0),
+        paper = Color(0xFFF7F3EA),
+        muted = Color(0xFFA7A49B),
+        dim = Color(0xFF6E6B64),
+        background = Color(0xFF0B0B0D),
+        surfaceLowest = Color(0xFF08080A),
+        surfaceLow = Color(0xFF101012),
+        navy = Color(0xFF16161A),
+        navy2 = Color(0xFF1D1D22),
+        navy3 = Color(0xFF26262C),
+        relay = Color(0xFFAEB6F0),
+        purple = Color(0xFF8C5CFF),
+        electric = Color(0xFF5865E8),
+        electricMuted = Color(0xFF4F5BD5),
+        cyan = Color(0xFF6BDCFF),
+        green = Color(0xFF58D36F),
+        amber = Color(0xFFF2B14B),
+        danger = Color(0xFFFF6B78),
+        line = Color(0x24F7F5F0),
+        lineStrong = Color(0x47F7F5F0),
+    )
+
     /** Clean light variant of the Hermes Relay brand — fully inverted surfaces + text. */
     val HermesLight = BrandPalette(
         isDark = false,
@@ -486,10 +539,20 @@ data class AppTheme(
 
 /** Registry of built-in app themes, in picker order. */
 object AppThemes {
-    const val DEFAULT_ID = "hermes-relay"
+    const val DEFAULT_ID = "nous-ink"
+
+    val NousInk = AppTheme(
+        id = DEFAULT_ID,
+        label = "Nous Ink",
+        description = "Ink-on-paper brand from the launcher mark — electric-blue accent, follows light/dark",
+        mode = ThemeMode.BOTH,
+        darkPalette = BrandPalettes.NousInkDark,
+        lightPalette = BrandPalettes.NousInkLight,
+        swatch = listOf(Color(0xFFF7F5F0), Color(0xFF0E18D6), Color(0xFF141414)),
+    )
 
     val HermesRelay = AppTheme(
-        id = DEFAULT_ID,
+        id = "hermes-relay",
         label = "Hermes Relay",
         description = "The signature electric-blue brand — follows light/dark",
         mode = ThemeMode.BOTH,
@@ -570,6 +633,7 @@ object AppThemes {
 
     /** All themes in picker order: brand first, then the Nous baselines. */
     val ALL: List<AppTheme> = listOf(
+        NousInk,
         HermesRelay,
         HermesTeal,
         NousBlue,
@@ -582,5 +646,5 @@ object AppThemes {
 
     private val byId = ALL.associateBy { it.id }
 
-    fun byId(id: String?): AppTheme = byId[id] ?: HermesRelay
+    fun byId(id: String?): AppTheme = byId[id] ?: NousInk
 }
