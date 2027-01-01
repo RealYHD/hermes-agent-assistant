@@ -1,4 +1,4 @@
-# Hermes-Relay Android v1.20.0
+# Hermes-Relay Android v1.21.0
 
 **Release Date:** January 1, 2027
 
@@ -10,24 +10,15 @@ Verify the download against `SHA256SUMS.txt`.
 
 ## Summary
 
-First release of the RealYHD fork. Restores chat, edit/regenerate, and model switching against Hermes gateway v1.1.2+ (the session-authority protocol changes that broke the upstream app), fixes a voice-connect crash and a navigation replay bug, and simplifies the release pipeline to sideload-only.
-
-## Fixed
-
-- Every chat send was refused with `Gateway invalid_params` against Hermes v1.1.2+ — `prompt.submit` now carries a per-send `submission_id` (upstream #906).
-- Edit/regenerate sent truncation parameters the canonical gateway contract forbids; it now fences a `session.mutate` rewind first, then submits plainly (upstream #911).
-- The model picker used `config.set key=model`, which the canonical gateway refuses; it now uses revision-fenced `session.mutate operation='model'` with one conflict retry (upstream #911).
-- Dashboard voice ticket-mint failures crashed the app; they now surface as recoverable voice errors with the standard TTS fallback (upstream #904).
-- Navigation-route intents replayed when the activity was re-created, and archived sessions could be restored as the last session; both are fixed (upstream #917).
+The app is renamed to **Hermes Agent Assistant**. This release carries the gateway-compatibility fixes from 1.20.0 (chat sends, edit/regenerate, and model switching against Hermes gateway v1.1.2+) plus the rename across every shipped locale.
 
 ## Changed
 
-- The `android-v*` release pipeline builds the sideload APK directly and attaches it to the GitHub Release (Obtainium/Komi-trackable); Play preflight, listing, and approval workflows are removed.
-- Semantic-release now manages the plugin `server-v*` track.
+- Launcher label, about screen, notification companion, and accessibility service renamed to **Hermes Agent Assistant** (de, es, ja, pt-BR, ru, zh-Hans included).
+- Package id, connections, sessions, and drafts are unchanged — update installs carry over.
 
 ## Install / Verify
 
-- App version: **1.20.0** (versionCode **61**).
+- App version: **1.21.0** (versionCode **62**).
 - Requires a Hermes gateway v1.1.2+ (session-authority aware). Legacy gateways keep the pre-authority frame behavior.
-- Existing connections, profiles, sessions, history, and drafts are preserved.
-- All five fixes are covered by unit tests (MockWebServer authority harness, voice routing, Robolectric nav latch). Physical-device verification against a live gateway is the remaining smoke test.
+- If a differently-signed previous build is installed (e.g. an upstream debug build), uninstall it first — signature mismatch blocks update installs.
