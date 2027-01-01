@@ -35,12 +35,12 @@
     <string name="chat_debug_session_id" translatable="false">Session · %1$s</string>
     <string name="chat_debug_connections" translatable="false">Connection settings</string>
     <string name="app_name">Hermes Agent Assistant</string>
-    <string name="app_title">Hermes-Relay</string>
+    <string name="app_title">Hermes Agent Assistant</string>
     <string name="agent_interface">agent interface</string>
     <string name="notification_companion_label">Hermes Agent Assistant notification companion</string>
 
     <string name="onboarding_skip_setup_title">Skip setup?</string>
-    <string name="onboarding_skip_setup_text">No problem — you can explore the demo to see how Hermes-Relay works, and add your own Hermes Gateway anytime from Settings → Gateways. Relay pairing for power tools can be added later too.</string>
+    <string name="onboarding_skip_setup_text">No problem — you can explore the demo to see how Hermes Agent Assistant works, and add your own Hermes Gateway anytime from Settings → Gateways. Relay pairing for power tools can be added later too.</string>
     <string name="onboarding_skip_for_now">Skip for now</string>
     <string name="onboarding_go_back">Go back</string>
     <string name="onboarding_skip">Skip</string>
