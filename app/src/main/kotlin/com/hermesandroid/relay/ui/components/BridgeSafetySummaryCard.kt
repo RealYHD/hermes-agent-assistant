@@ -161,7 +161,7 @@ private fun SafetySummaryRow(label: String, value: String) {
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF1A1A2E)
+@Preview(showBackground = true, backgroundColor = 0xFF0B0B0D)
 @Composable
 private fun BridgeSafetySummaryCardPreview() {
     MaterialTheme {
@@ -178,7 +178,7 @@ private fun BridgeSafetySummaryCardPreview() {
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF1A1A2E)
+@Preview(showBackground = true, backgroundColor = 0xFF0B0B0D)
 @Composable
 private fun BridgeSafetySummaryCardPreview_Countdown() {
     MaterialTheme {

@@ -74,7 +74,7 @@ import org.json.JSONObject
 
 // xterm.js theme background — kept in one place so the Compose shell and the
 // WebView content don't flash against each other.
-private val TerminalBackground = Color(0xFF1A1A2E)
+private val TerminalBackground = Color(0xFF0B0B0D)
 private const val TERMINAL_EXTRA_KEYS_PET_PERCH = "terminal-extra-keys"
 private const val TERMINAL_JUMP_TO_LATEST_PET_OBSTACLE = "terminal-jump-to-latest"
 private val TERMINAL_PET_ROUTES = setOf("terminal")

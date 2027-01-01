@@ -63,6 +63,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -450,13 +451,24 @@ private fun WelcomePage() {
                 .height(heroHeight),
             contentAlignment = Alignment.Center,
         ) {
-            Image(
-                painter = painterResource(R.drawable.onboarding_hero_option1),
-                contentDescription = stringResource(R.string.onboarding_hermes_logo),
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Fit,
-                alignment = Alignment.Center,
-            )
+            // Brand mark (launcher glyph on a themed disc) so first-run
+            // setup follows the active palette instead of a baked PNG.
+            Box(
+                modifier = Modifier
+                    .size(132.dp)
+                    .clip(CircleShape)
+                    .background(RelayRefresh.Background),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.ic_launcher_foreground),
+                    contentDescription = stringResource(R.string.onboarding_hermes_logo),
+                    colorFilter = ColorFilter.tint(RelayRefresh.Ink),
+                    modifier = Modifier.size(88.dp),
+                    contentScale = ContentScale.Fit,
+                    alignment = Alignment.Center,
+                )
+            }
         }
 
         Text(
