@@ -6,7 +6,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
-- Android: use the Hermes 1.0 session creation fields when the gateway advertises session authority, so new chats no longer fail with `invalid_params` on legacy draft settings.
+## [1.20.0] - 2027-01-01
+
+First RealYHD fork release. Restores chat and session control against
+Hermes gateway v1.1.2+ and switches the Android release pipeline to
+sideload-only distribution.
+
+### Fixed
+
+- Chat sends against the gateway session authority: `prompt.submit` now
+  carries a per-send `submission_id` (upstream #906).
+- Edit/regenerate on authority connections issues a revision-fenced
+  `session.mutate` rewind followed by a plain submit (upstream #911).
+- Model switching uses revision-fenced `session.mutate operation='model'`
+  instead of the refused `config.set key=model` (upstream #911).
+- Dashboard voice ticket-mint failures surface as recoverable errors
+  instead of crashing (upstream #904).
+- Navigation-route intents no longer replay on activity re-create, and
+  archiving a session retires a last-session pointer aimed at it
+  (upstream #917).
+
+### Changed
+
+- Android release pipeline is sideload-only: `android-v*` tags build the
+  sideload APK and attach it (with checksums) to the GitHub Release; Play
+  preflight/listing/approval machinery removed.
+- Semantic-release added for the plugin `server-v*` track.
+- Session creation uses the Hermes 1.0 session fields when the gateway
+  advertises session authority, so new chats no longer fail with
+  `invalid_params` on legacy draft settings.
 
 ## [Android 1.19.0] - 2026-10-20
 

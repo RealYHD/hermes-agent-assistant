@@ -1,46 +1,33 @@
-# Hermes-Relay Android v1.19.0
+# Hermes Agent Assistant Android v1.20.0
 
-**Release Date:** October 20, 2026
+**Release Date:** January 1, 2027
 
 ## Download
 
-> Installing on your phone? Download `hermes-relay-1.19.0-sideload-release.apk` and tap it for the full feature set, or install from [Google Play](https://play.google.com/store/apps/details?id=com.axiomlabs.hermesrelay).
+> Installing on your phone? Download the sideload APK attached to this release and tap it. This fork is **sideload-only** — there is no Play distribution. Android may show a warning on first install because the build is debug-signed unless a release keystore is configured in CI.
 
-The `.aab` file is a Play Console upload bundle and cannot be installed by tapping it on a phone.
-
-Verify the download against `SHA256SUMS.txt`. See the [sideload guide](https://hermes-relay.dev/docs/guide/sideload) for installation help.
+Verify the download against `SHA256SUMS.txt`.
 
 ## Summary
 
-Larger conversations open more reliably, quiet turns recover without interruption, and unread replies are easier to find. Voice playback, microphone handoff, sign-in, and startup appearance receive reliability fixes.
-
-## Added
-
-- Unread conversation markers and counts in Sessions, profiles, and the chat header.
-- Optional muting of built-in English tool announcements independently of assistant readback.
-
-## Changed
-
-- Reply notifications identify the agent and conversation.
-- Pairing controls distinguish shortening from operator-approved renewal and retain actionable errors.
-- Voice settings distinguish phone interruption from host barge-in and explain Hold mode without changing defaults.
+First release of the RealYHD fork. Restores chat, edit/regenerate, and model switching against Hermes gateway v1.1.2+ (the session-authority protocol changes that broke the upstream app), fixes a voice-connect crash and a navigation replay bug, and simplifies the release pipeline to sideload-only.
 
 ## Fixed
 
-- Oversized history pages retry in smaller windows while preserving the recent 500-message window, order, compacted scrollback, profile scope, and existing memory guards. Complete reads retain their aggregate safety limits; individually oversized messages fail explicitly.
-- Gateway replies avoid duplicate history transfers. Automatic conversation restoration pauses after a recorded out-of-memory crash while saved conversations and drafts remain intact.
-- Quiet tools and missing completion events recover from authoritative Gateway state without sending Stop.
-- Temporary reverse-proxy failures preserve native Dashboard sign-in.
-- Background alerts retain conversation ownership, refresh onboarding permission defaults, and keep separate notification slots. Chat progress remains above the current composer.
-- Wake-word listeners hand the microphone to voice capture; assistant activation waits for microphone startup.
-- Streaming speech preserves whole sentences and short replies after tool gaps. File playback drains before Continuous mode listens again, and Final answer only speech survives chat-state races.
-- Native voice runtime compatibility, profile-state startup ordering, and the saved Appearance palette remain consistent after startup.
+- Every chat send was refused with `Gateway invalid_params` against Hermes v1.1.2+ — `prompt.submit` now carries a per-send `submission_id` (upstream #906).
+- Edit/regenerate sent truncation parameters the canonical gateway contract forbids; it now fences a `session.mutate` rewind first, then submits plainly (upstream #911).
+- The model picker used `config.set key=model`, which the canonical gateway refuses; it now uses revision-fenced `session.mutate operation='model'` with one conflict retry (upstream #911).
+- Dashboard voice ticket-mint failures crashed the app; they now surface as recoverable voice errors with the standard TTS fallback (upstream #904).
+- Navigation-route intents replayed when the activity was re-created, and archived sessions could be restored as the last session; both are fixed (upstream #917).
+
+## Changed
+
+- The `android-v*` release pipeline builds the sideload APK directly and attaches it to the GitHub Release (Obtainium/Komi-trackable); Play preflight, listing, and approval workflows are removed.
+- Semantic-release now manages the plugin `server-v*` track.
 
 ## Install / Verify
 
-- App version: **1.19.0** (versionCode **60**).
-- Standard Chat, history, Manage, and Standard Voice use current upstream Hermes. The optional Hermes-Relay Plugin **1.13.1** supplies Relay tools and Secure Link host fixes.
-- Existing connections, profiles, sessions, history, drafts, and composer layout are preserved.
-- History recovery is covered by production HTTP fixtures and a Standard Phone API 36 rendered failure/reopen test. These checks do not certify behavior on every physical device.
-- Recent voice changes have source and fixture coverage; physical listening verification remains incomplete.
-- Screenshot upload authentication through Dashboard ingress remains tracked separately in [#745](https://github.com/Codename-11/hermes-relay/issues/745). This release does not claim to fix all screenshot behavior.
+- App version: **1.20.0** (versionCode **61**).
+- Requires a Hermes gateway v1.1.2+ (session-authority aware). Legacy gateways keep the pre-authority frame behavior.
+- Existing connections, profiles, sessions, history, and drafts are preserved.
+- All five fixes are covered by unit tests (MockWebServer authority harness, voice routing, Robolectric nav latch). Physical-device verification against a live gateway is the remaining smoke test.
