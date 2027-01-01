@@ -5,5 +5,8 @@
 module.exports = {
   extends: ['@commitlint/config-conventional'],
   // commitlint v21+: ignores are predicates over the commit message string.
-  ignores: [(message) => message.startsWith('chore(release)')],
+  ignores: [
+    (message) => message.startsWith('chore(release)'),
+    (message) => /^(merge|Merge)\b/.test(message),
+  ],
 };
