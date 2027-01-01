@@ -37,6 +37,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import com.hermesandroid.relay.R
+import com.hermesandroid.relay.ui.theme.RelayRefresh
 import com.hermesandroid.relay.ui.theme.appearanceRoundedCornerShape
 
 /**
@@ -245,7 +246,7 @@ fun BridgeStatusOverlayChip(unattended: Boolean = false) {
     Box(
         modifier = Modifier
             .background(
-                color = Color(0xFF1A1A2E).copy(alpha = 0.85f),
+                color = RelayRefresh.Background.copy(alpha = 0.85f),
                 shape = appearanceRoundedCornerShape(12.dp),
             )
             .padding(horizontal = 10.dp, vertical = 6.dp)

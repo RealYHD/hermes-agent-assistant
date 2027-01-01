@@ -54,7 +54,7 @@ fun TerminalWebView(
     // Background matches xterm's theme so there's no white flash while the
     // HTML boots. Kept as a constant rather than pulling from MaterialTheme
     // because the WebView host color must match the xterm theme exactly.
-    val webViewBackground = 0xFF1A1A2E.toInt()
+    val webViewBackground = 0xFF0B0B0D.toInt()
     // Device density — we pass CSS-pixel dimensions to xterm explicitly in
     // the layout listener below because Chromium's internal viewport on
     // Android WebView doesn't reliably update when Compose resizes the

@@ -923,7 +923,7 @@ private fun maybeOpenAppDetailsOnPermanentDenial(context: Context, permission: S
     openAppDetailsSettings(context)
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF1A1A2E)
+@Preview(showBackground = true, backgroundColor = 0xFF0B0B0D)
 @Composable
 private fun OverlayPermissionNagCardPreview() {
     MaterialTheme {
@@ -933,7 +933,7 @@ private fun OverlayPermissionNagCardPreview() {
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF1A1A2E)
+@Preview(showBackground = true, backgroundColor = 0xFF0B0B0D)
 @Composable
 private fun BridgeScreenPreview() {
     // Previews can't construct a real AndroidViewModel without an Application
