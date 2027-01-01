@@ -1,7 +1,10 @@
-v0.6.0 - Old-Theme Sweep
+v0.7.0 - Phone Glyph + 0.x Reset
 
 Summary
-* Last of the old-brand surfaces moved onto the palette: the getting-started hero now draws the launcher glyph in theme colors instead of a baked purple logo, and the terminal shell, destructive-action scrim, and about tile follow the brand surfaces.
+* First tagged release under the fork's 0.x numbering: phone-glyph launcher icon with day/night inversion, palette sweep of the remaining old-theme surfaces, and the repositioned README with the new brand banner.
 
 Highlights
-* Getting-started hero and strays re-themed — Onboarding hero swaps the baked purple-on-black logo PNG for the launcher glyph tinted with the active palette; terminal background and webview host move to brand ink-dark; scrim and about tile read the themed background.
+* Launcher glyph holds a phone — Clipboard mark retired: phone-glyph ink mark inverts with day/night (paper/ink adaptive background, cream night glyph); in-app surfaces tint it with the active palette.
+
+Improved
+* Old-theme sweep complete — Status and category colors across badges, banners, wizard, timeline, voice and QR surfaces read the palette; terminal and webview host move to brand ink-dark.

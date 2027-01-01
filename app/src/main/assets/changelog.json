@@ -2,6 +2,29 @@
   "schema": 3,
   "versions": [
     {
+      "version": "0.7.0",
+      "title": "Phone Glyph + 0.x Reset",
+      "date": "2027-01-01",
+      "summary": "First tagged release under the fork's 0.x numbering: phone-glyph launcher icon with day/night inversion, palette sweep of the remaining old-theme surfaces, and the repositioned README with the new brand banner.",
+      "changes": [
+        {
+          "id": "phone-glyph-icon",
+          "kind": "improved",
+          "title": "Launcher glyph holds a phone",
+          "summary": "Clipboard mark retired: phone-glyph ink mark inverts with day/night (paper/ink adaptive background, cream night glyph); in-app surfaces tint it with the active palette.",
+          "highlight": true
+        },
+        {
+          "id": "theme-sweep",
+          "kind": "improved",
+          "title": "Old-theme sweep complete",
+          "summary": "Status and category colors across badges, banners, wizard, timeline, voice and QR surfaces read the palette; terminal and webview host move to brand ink-dark.",
+          "highlight": false
+        }
+      ],
+      "playNotes": "New launcher icon (phone in hand) that follows light/dark, plus the finished theme sweep."
+    },
+    {
       "version": "0.6.0",
       "title": "Old-Theme Sweep",
       "date": "2027-01-01",

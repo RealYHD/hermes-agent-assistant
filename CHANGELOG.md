@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Android 0.7.0] - 2027-01-01
+
+### Changed
+
+- Phone-glyph launcher icon with day/night inversion; palette sweep of remaining old-theme surfaces; README repositioned with new banner, fork attribution and no-affiliation note; versioning reset to 0.x.
+
 ## [Android 0.6.0] - 2027-01-01
 
 ### Changed
