@@ -17,7 +17,7 @@
   <a href="https://developer.android.com/about/versions/oreo"><img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84.svg?logo=android&logoColor=white" alt="Android 8.0+"></a>
   <a href="https://github.com/RealYHD/hermes-agent-assistant/actions/workflows/ci-android.yml"><img src="https://github.com/RealYHD/hermes-agent-assistant/actions/workflows/ci-android.yml/badge.svg" alt="Android CI"></a>
   <a href="https://github.com/RealYHD/hermes-agent-assistant/releases"><img src="https://img.shields.io/github/v/release/RealYHD/hermes-agent-assistant?filter=android-v*&label=release&color=8B5CF6" alt="Latest release"></a>
-  <a href="https://github.com/RealYHD/hermes-agent-assistant/tree/main/desktop"><img src="https://img.shields.io/badge/CLI-beta-756cff.svg" alt="CLI (beta)"></a>
+  <a href="https://github.com/RealYHD/hermes-agent-assistant/tree/main/desktop"><img src="https://img.shields.io/badge/CLI-deprecated-9ca3af.svg" alt="CLI (deprecated)"></a>
 </p>
 
 <p align="center">
@@ -42,7 +42,7 @@
 This fork makes the Android app **the phone side of your Hermes agent**: an assistant app on the device you carry that the agent itself can operate. The brain stays on your own machine — the app is where the agent's hands land when the job is on a phone.
 
 - **📱 Android app** — streaming chat, hands-free voice, native plugin pages, and the full Hermes dashboard (models, keys, skills, profiles), rebuilt native. With device control enabled, your agent reads the screen and acts on the phone for you; every action stays consent-gated and approval-tracked.
-- **⌨️ Hermes-Relay CLI** *(beta)* — a single binary that gives the agent **hands on any machine you pair**: files, terminal, search, screenshots — consent-gated.
+- **⌨️ Hermes-Relay CLI** *(deprecated)* — superseded: the official Hermes Desktop app already provides computer use on your own machine (remote `computer_use`, files and terminal over the Desktop connection). Kept only for wire compatibility and headless machines without the Desktop app.
 
 A vanilla [hermes-agent](https://github.com/NousResearch/hermes-agent) install is enough for the upstream standard path: chat, management, voice, inbound files, Petdex, and ordinary installed-plugin pages. The Hermes Agent Assistant plugin is optional for that base but encouraged for the complete current experience: Terminal/TUI, notifications, desktop tools, enhanced voice, Relay sessions, page drafts, optional Device Control, and media compatibility or metadata. Hermes Agent Assistant prefers compatible upstream surfaces as they become available instead of keeping duplicate extension paths. **Connect Hermes first, then grant Hermes Agent Assistant separately; the same one-time invite contract pairs Android or the Desktop CLI.**
 
@@ -201,7 +201,9 @@ tracked independently so community corrections remain easy to contribute.
 
 > Sideload builds add direct SMS, contact search, one-tap dialing, and location awareness — handy for fully hands-free intents like *"text Sam I'll be 10 minutes late."* See [Release tracks](https://github.com/RealYHD/hermes-agent-assistant/tree/main/docs).
 
-## Hands on any machine — the Hermes-Relay CLI&nbsp;<sub>(beta)</sub>
+## Hands on any machine — the Hermes-Relay CLI&nbsp;<sub>(deprecated)</sub>
+
+> **Deprecated in this fork.** The official Hermes Desktop app already handles this use case: remote computer use (`device="user"`) drives your own machine's screen, files and terminal over the Desktop app connection, with per-machine consent gates. New setups should use Hermes Desktop instead of pairing a CLI host. The CLI binaries are kept only for wire compatibility and for headless machines where the Desktop app cannot run; the binary name `hermes-relay` is unchanged for compatibility.
 
 > **Beta.** Self-contained CLI binaries ship for Windows x64, Linux x64/arm64, and macOS x64/arm64 — no Node required. Windows also has an optional compact management tray. Assets are unsigned during the experimental phase, so SmartScreen / Gatekeeper warnings are expected.
 
