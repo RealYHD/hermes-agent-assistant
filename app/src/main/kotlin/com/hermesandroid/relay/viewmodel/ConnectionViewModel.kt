@@ -2470,7 +2470,13 @@ class ConnectionViewModel(application: Application) : AndroidViewModel(applicati
         sessionId: String,
         archived: Boolean,
         expectedContextKey: String? = null,
-    ): Boolean = profileController.setSessionArchived(profileName, sessionId, archived, expectedContextKey)
+    ): Boolean {
+        val accepted = profileController.setSessionArchived(
+            profileName, sessionId, archived, expectedContextKey,
+        )
+        if (accepted) retireArchivedLastSessionPointer(sessionId, archived)
+        return accepted
+    }
 
     suspend fun loadProfileScopedMessages(
         sessionId: String,
@@ -8477,6 +8483,26 @@ class ConnectionViewModel(application: Application) : AndroidViewModel(applicati
                 }
             }
         }
+    }
+
+    /**
+     * Retire the last-session pointer when the row it aims at gets archived
+     * (issue #917): nothing in the restore chain consults `session.archived`,
+     * so a surviving pointer reopens a session the drawer hides on the next
+     * cold start or profile reconcile. Routing through [saveFreshDraft] clears
+     * the pointer AND fences the exact profile/transport scope, which also
+     * blocks the legacy default-session fallback from resurrecting the
+     * archived id; opening any later session re-seeds the slot. Only the
+     * active scope's own pointer can be retired here — an archived row of a
+     * background profile never owns [lastSessionId].
+     */
+    fun retireArchivedLastSessionPointer(sessionId: String, archived: Boolean) {
+        if (!archived) return
+        if (_lastSessionId.value != sessionId) return
+        saveFreshDraft(
+            profileController.selectionIdentityProfileName(),
+            SessionTransport.forSessionId(sessionId),
+        )
     }
 
     // --- Shared methods ---
