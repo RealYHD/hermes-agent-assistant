@@ -219,7 +219,7 @@ object InteractionRequestNotifier {
                 description = "Alerts when a Hermes turn is waiting for your response."
                 lockscreenVisibility = Notification.VISIBILITY_PRIVATE
                 setShowBadge(true)
-                color = NotificationBrand.accent(context)
+                setColor(NotificationBrand.accent(context))
             },
         )
     }

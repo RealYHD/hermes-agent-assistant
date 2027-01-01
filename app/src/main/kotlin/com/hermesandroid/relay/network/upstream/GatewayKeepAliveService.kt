@@ -330,7 +330,7 @@ class GatewayKeepAliveService : Service() {
                 description =
                     "Shows while Hermes Agent Assistant keeps its connection open in the background so messages and live features stay responsive."
                 setShowBadge(false)
-                color = NotificationBrand.accent(this@GatewayKeepAliveService)
+                setColor(NotificationBrand.accent(this@GatewayKeepAliveService))
             },
         )
     }
