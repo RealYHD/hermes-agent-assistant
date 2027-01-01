@@ -14,10 +14,11 @@ version history. The least invasive integration that fits both facts is:
 - **semantic-release automates the Plugin (`server-v*`) lane only.**
   It owns `pyproject.toml` + the plugin/dashboard metadata and creates
   `server-v<version>` tags from `main`.
-- **The Android track is untouched** — `gradle/libs.versions.toml`,
-  `scripts/bump-android-version.sh`, `approve-release-android.yml`,
-  `release-android.yml`, and the Play preflight/approval gates behave
-  exactly as documented in `RELEASE.md`.
+- **The Android track is untouched by semantic-release** — `gradle/libs.versions.toml`,
+  `scripts/bump-android-version.sh`, and `release-android.yml` keep their
+  tag-driven flow. Since the sideload-only switch, `release-android.yml`
+  builds the sideload APK and attaches it (with checksums) to the GitHub
+  Release; the Play preflight/listing/approval workflows are removed.
 - **The CLI+UI track is untouched** — `desktop/package.json`,
   `npm version`, `release-cli.yml`, and its approval gate are unchanged.
 
@@ -32,9 +33,9 @@ as *automation inside* the existing lane instead of a fourth parallel lane.
 
 | File | Purpose |
 |---|---|
-| `.releaserc.json` | Plugin-scope config: commit-analyzer → release-notes-generator → exec (`prepareCmd` runs the sync script with `${nextRelease.version}`) → `@semantic-release/git` (explicit asset list) → `@semantic-release/github`. No `branches` override — semantic-release defaults (which include `main`) apply. |
+| `.releaserc.json` | Plugin-scope config: commit-analyzer → release-notes-generator → changelog (`CHANGELOG.md`, header `## [Plugin ${version}] - ${date}`) → exec (`prepareCmd` runs the sync script with `${nextRelease.version}`) → `@semantic-release/git` (explicit asset list incl. `CHANGELOG.md`) → `@semantic-release/github`. No `branches` override — semantic-release defaults (which include `main`) apply. |
 | `scripts/sync-release-version.py` | Writes `${nextRelease.version}` into the six plugin-owned metadata files and validates with `scripts/check-plugin-version-sync.py --expect`. |
-| `package.json` (root, `"private": true`) + `package-lock.json` | Release tooling only. Pinned: `semantic-release@25.0.9`, `@semantic-release/exec@7.1.0`, `@semantic-release/git@11.0.1`. Not published, not part of the pnpm workspace contract. Both are force-added past the `.gitignore` root-manifest anchor (the same precedent as `user-docs/package.json`). |
+| `package.json` (root, `"private": true`) + `package-lock.json` | Release tooling only. Pinned: `semantic-release@25.0.9`, `@semantic-release/exec@7.1.0`, `@semantic-release/git@11.0.1`, `@semantic-release/changelog@8.0.0`, `@commitlint/cli@21.3.0`, `@commitlint/config-conventional@21.3.0`. Not published, not part of the pnpm workspace contract. Both are force-added past the `.gitignore` root-manifest anchor (the same precedent as `user-docs/package.json`). |
 | `.github/workflows/release-semantic.yml` | Push-to-`main` gated job with `contents/issues/pull-requests: write`; runs `npm ci && npx semantic-release`. |
 
 `scripts/sync-release-version.py` updates exactly the files
@@ -81,12 +82,50 @@ automated sync are interchangeable.
   `fix(desktop): …`, as a plugin release. Scope-filtered `releaseRules` are a
   possible follow-up; this change deliberately keeps the stock analyzer to
   match the established convention.
-- **Release-note duplication.** semantic-release drafts notes from commits
-  while `PLUGIN_RELEASE_NOTES.md` remains the hand-written body of record;
-  the tag workflow's rendered notes win for the published Release.
+- **Release notes are now automatic.** The published GitHub Release body
+  comes from `@semantic-release/release-notes-generator` (conventional
+  commits); `release-plugin.yml` only uploads wheel/sdist assets with
+  `gh release upload` and no longer overwrites the body from
+  `PLUGIN_RELEASE_NOTES.md` (the file remains for historical reference).
 - **Root `package.json` vs `pnpm-lock.yaml`.** CI never runs pnpm at the
   repository root, so nothing breaks; but a manual `pnpm install` at the root
   would now want to re-lock against the new root `package.json`.
 - **Extra CI run.** The release commit intentionally omits `[skip ci]` so the
   subsequent tag push is never suppressed; the follow-up run exits quickly
   with "no release" because the new tag already points at `HEAD`.
+
+## Changelog and release notes (automatic)
+
+Since the sideload-only switch, the plugin track's changelog and release
+notes are generated from conventional commits:
+
+- **GitHub Release body** — `@semantic-release/release-notes-generator`
+  drafts it from `feat:`/`fix:`/`BREAKING CHANGE` commits;
+  `@semantic-release/github` publishes it with the tag.
+- **CHANGELOG.md** — `@semantic-release/changelog` prepends a
+  `## [Plugin <version>] - <date>` section (the heading
+  `release-plugin.yml` validates) above the hand-written history, which is
+  preserved untouched. `CHANGELOG.md` is part of the `@semantic-release/git`
+  asset list, so the generated section is committed with the version bump.
+- **Assets** — `release-plugin.yml` no longer renders
+  `PLUGIN_RELEASE_NOTES.md` into the release body; it uploads
+  wheel/sdist/checksums with `gh release upload --clobber`, leaving the
+  semantic-release body in place.
+
+The Android track keeps its hand-written `RELEASE_NOTES.md` (validated by
+`scripts/check-android-release-notes.py`) because it is not managed by
+semantic-release.
+
+## Commit linting
+
+`commitlint.config.js` extends `@commitlint/config-conventional`:
+
+- Every commit on a PR or pushed to `main` must use a conventional type
+  (`feat`, `fix`, `chore`, `docs`, `ci`, …); scopes are free-form
+  (`fix(android): …`, `fix(release): …`).
+- semantic-release's own `chore(release): plugin X` commits are ignored
+  (they embed the generated notes in the body); merge commits are ignored
+  by commitlint defaults.
+- `.github/workflows/ci-commits.yml` runs `commitlint --from <base> --to
+  <head>` on pull requests and on pushes to `main` (falling back to a
+  bounded `HEAD~25` window when the push base is unknown).

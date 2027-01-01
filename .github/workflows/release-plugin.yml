@@ -139,29 +139,16 @@ jobs:
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
-      # Render PLUGIN_RELEASE_NOTES.md (hand-written per release) into the GitHub
-      # Release body, substituting the version token so the Install command stays
-      # accurate without a manual edit. The file is the single source of the notes;
-      # see RELEASE.md "Plugin / Python package release".
-      - name: Render release notes
+      # The GitHub Release itself (tag + body) is created by semantic-release
+      # (@semantic-release/github) with notes generated from conventional
+      # commits; this job only attaches the distribution artifacts.
+      - name: Upload package assets
         env:
-          VERSION: ${{ needs.validate.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: server-v${{ needs.validate.outputs.version }}
         run: |
-          sed "s/__VERSION__/${VERSION}/g" PLUGIN_RELEASE_NOTES.md > release_notes_rendered.md
-          echo "=== rendered release body ===" && cat release_notes_rendered.md
-
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v3
-        with:
-          name: Hermes-Relay Plugin v${{ needs.validate.outputs.version }}
-          tag_name: server-v${{ needs.validate.outputs.version }}
-          prerelease: ${{ contains(needs.validate.outputs.version, '-') }}
-          fail_on_unmatched_files: true
-          body_path: release_notes_rendered.md
-          files: |
-            dist/*.whl
-            dist/*.tar.gz
-            dist/SHA256SUMS.txt
+          gh release upload "$TAG" \
+            dist/*.whl dist/*.tar.gz dist/SHA256SUMS.txt --clobber
 
   request-backmerge:
     name: Request stable release backmerge

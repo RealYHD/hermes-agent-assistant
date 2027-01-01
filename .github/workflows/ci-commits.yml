@@ -1,0 +1,53 @@
+name: Commit Lint
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: commit-lint-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  commitlint:
+    name: Validate conventional commit messages
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install commitlint
+        run: npm ci
+
+      - name: Lint commit messages in range
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            npx commitlint --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
+            exit 0
+          fi
+          # Push to main: lint the pushed range; fall back to a bounded
+          # window when the base is unknown (force-push / new branch).
+          if [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ] \
+             || ! git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null; then
+            npx commitlint --from "HEAD~25" --to "$HEAD_SHA" --verbose
+          else
+            npx commitlint --from "$BEFORE_SHA" --to "$HEAD_SHA" --verbose
+          fi
