@@ -1,11 +1,7 @@
-v1.21.0 - Introducing Hermes Agent Assistant
+v1.22.0 - New App Icon
 
 Summary
-* The app is renamed to Hermes Agent Assistant. Chat, edit, and model switching against Hermes gateway v1.1.2+ work with the session-authority protocol; releases are sideload-only from the release page.
+* The launcher icon is now the Hermes Agent Assistant mark: the Nous Girl ink illustration holding a clipboard with a black checkmark, on an off-white adaptive background.
 
 Highlights
-* Renamed to Hermes Agent Assistant — The launcher label, about screen, notification companion, and accessibility service now read Hermes Agent Assistant. Connections, sessions, and drafts carry over.
-
-Compatibility
-* Requires a Hermes gateway v1.1.2+ for session-authority chat; older gateways keep the pre-authority frame behavior.
-* Update installs keep all saved connections, profiles, sessions, and drafts.
+* New launcher icon — Replaces the Chevron Compass foreground with the approved Nous Girl ink mark (holding a clipboard, black checkmark) on an off-white #F7F5F0 background.

@@ -91,9 +91,9 @@ This app is a community project and is not affiliated with or endorsed by NousRe
 Paste into Play Console → **What's new** (≤500 characters):
 
 ```
-v1.21.0 - Introducing Hermes Agent Assistant
+v1.22.0 - New App Icon
 
-Renamed to Hermes Agent Assistant. Chat, edit, and model switching work against Hermes gateway v1.1.2+. Sideload-only releases with checksums.
+New launcher icon: the Nous Girl ink mark holding a clipboard, on off-white.
 ```
 ## Category
 
