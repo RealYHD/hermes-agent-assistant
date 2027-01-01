@@ -346,7 +346,7 @@ class WakeWordForegroundService : Service() {
             ).apply {
                 description = getString(R.string.wake_word_notification_channel_desc)
                 setShowBadge(false)
-                setColor(NotificationBrand.accent(this@WakeWordForegroundService))
+                setLightColor(NotificationBrand.accent(this@WakeWordForegroundService))
             }
         )
     }
