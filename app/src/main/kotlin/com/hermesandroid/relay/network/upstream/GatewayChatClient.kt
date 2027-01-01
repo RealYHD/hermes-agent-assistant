@@ -57,6 +57,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import java.util.Base64
+import java.util.UUID
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -401,6 +402,19 @@ class GatewayChatClient(
     // Bind the advertised dialect to this connection, never to a saved route.
     @Volatile
     private var authorityReady: CompletableDeferred<Unit>? = null
+
+    // The CAS fences (`revision` + `execution_generation`) every authority
+    // `session.mutate` must present. Answered by create/resume results and by
+    // `session.info` (the authority stamps them at publish), bound to the
+    // session they were read for so a switch can never reuse them.
+    @Volatile
+    private var mutationFences: MutationFences? = null
+
+    // The owner's one-time token for a guarded model target whose answer is
+    // still pending the user: the `confirm_expensive_model` handshake carried
+    // as `payload.confirm` on the canonical wire.
+    @Volatile
+    private var pendingModelConfirmation: PendingModelConfirmation? = null
 
     private val rpcId = AtomicLong(1)
     /** Invalidates an older async prewarm when a newer session selection wins. */
@@ -756,6 +770,27 @@ class GatewayChatClient(
                     turn.tracer.mark("session")
                 }
                 if (turn.cancelled) return@launch
+                // The authority dialect is read ONCE per turn (this socket's
+                // `gateway.ready` answer) so the cut decision and the submit
+                // frame can never disagree mid-turn.
+                val authorityDialect = sessionAuthorityActive()
+                // On an authority connection an edit / regenerate cut is a
+                // revision-fenced `session.mutate {operation:"rewind"}` on the
+                // user row, then a PLAIN submit: the canonical submit contract
+                // (extra=forbid) has no truncate keys. Only a durable row id
+                // names that cut — an ordinal alone would be a guess, so it
+                // surfaces as "not saved yet" instead of guessing.
+                val authorityCutTarget: Long? =
+                    if (authorityDialect &&
+                        (truncateBeforeUserOrdinal != null || truncateBeforeRowId != null)
+                    ) {
+                        truncateBeforeRowId?.takeIf { it > 0L }
+                            ?: throw GatewayPreflightException(
+                                "This message is not saved yet; wait for it to settle, then edit it again",
+                            )
+                    } else {
+                        null
+                    }
                 val stagedImagePaths = mutableListOf<String>()
                 val attachmentRefs = attachments.mapNotNull { attachment ->
                     val upload = uploadAttachment(attachment).getOrElse { e ->
@@ -797,19 +832,57 @@ class GatewayChatClient(
                 val submittedText = (attachmentRefs + text)
                     .filter(String::isNotBlank)
                     .joinToString("\n\n")
+                // Minted once per send: the authority refuses a `prompt.submit`
+                // without a submission id, and an ack retry must replay THIS id
+                // so the owner resolves it as one admission (staged attachments
+                // and the admission dedupe key hang off it too).
+                val submissionId = UUID.randomUUID().toString()
+                authorityCutTarget?.let { rowId ->
+                    val sid = liveSessionId ?: error("no live session")
+                    val cut = sessionMutate(
+                        sessionId = sid,
+                        operation = "rewind",
+                        payload = buildJsonObject { put("target_message_id", rowId) },
+                        requireGeneration = false,
+                    )
+                    val cutFailure = cut.exceptionOrNull()
+                    if (cutFailure != null) {
+                        // Nothing was submitted, but the cut is an authority
+                        // verb the SSE fallback cannot replay — surface it
+                        // instead of resending the prompt uncut elsewhere.
+                        if (activeTurn === turn) activeTurn = null
+                        turn.disarmWatchdog()
+                        cleanupStagedAttachments(stagedImagePaths)
+                        throw GatewayPreflightException(
+                            cutFailure.message ?: "Hermes could not rewind this conversation",
+                        )
+                    }
+                    Log.i(TAG, "Gateway rewind applied (session=$storedSessionId, target=$rowId)")
+                    if (turn.cancelled) {
+                        cleanupStagedAttachments(stagedImagePaths)
+                        return@launch
+                    }
+                }
                 val submitted = rpc(
                     "prompt.submit",
                     buildJsonObject {
                         put("session_id", liveSessionId ?: error("no live session"))
                         put("text", submittedText)
-                        if (truncateBeforeUserOrdinal != null || truncateBeforeRowId != null) {
+                        if (authorityDialect) {
+                            // The authority admits an identified submission only
+                            // (`gateway/session_controls.py::submission`).
+                            put("submission_id", submissionId)
+                        } else if (truncateBeforeUserOrdinal != null || truncateBeforeRowId != null) {
+                            // Legacy sidecar only: v1.1.2's CanonicalSubmitParams
+                            // is extra=forbid and refuses every key below; an
+                            // authority cut already ran as the rewind above.
                             put("confirm_truncate", true)
+                            truncateBeforeUserOrdinal?.let { ordinal ->
+                                put("truncate_before_user_ordinal", ordinal)
+                                if (ordinal == 0) put("confirm_empty_truncate", true)
+                            }
+                            truncateBeforeRowId?.let { put("truncate_before_row_id", it) }
                         }
-                        truncateBeforeUserOrdinal?.let { ordinal ->
-                            put("truncate_before_user_ordinal", ordinal)
-                            if (ordinal == 0) put("confirm_empty_truncate", true)
-                        }
-                        truncateBeforeRowId?.let { put("truncate_before_row_id", it) }
                         if (queuedFollowUp) put("queued", true)
                     },
                     // Long-running RPC, not a generic 15s ack — see the
@@ -2936,20 +3009,84 @@ class GatewayChatClient(
      * default. Returns `{value, warning}`. This avoids the `/model` SLASH path,
      * which falls through to `command.dispatch` and reports a spurious
      * "not a quick/plugin/skill command" failure even when the switch applied.
+     *
+     * On an authority connection (`session_authority` in `gateway.ready`) the
+     * owner refuses `config.set {key:"model"}` by name
+     * (`use_session_mutation_model`): a model pick must travel as its
+     * revision-fenced `session.mutate {operation:"model"}` instead — the same
+     * translation upstream Desktop's canonical protocol performs. A guarded
+     * target answers `{status:"confirmation_required", confirm:<token>}` with
+     * nothing written; the token is retained and presented on the
+     * [confirmSelection] resend, exactly where `confirm_expensive_model` sat on
+     * the legacy handshake. Values the canonical contract cannot express, and
+     * every non-model key, keep `config.set`.
      */
     suspend fun setModel(
         value: String,
         confirmSelection: Boolean = false,
-    ): Result<JsonObject> =
-        rpc(
-            "config.set",
-            buildJsonObject {
-                put("key", "model")
-                put("value", value)
-                if (confirmSelection) put("confirm_expensive_model", true)
-                liveSessionId?.let { put("session_id", it) }
+    ): Result<JsonObject> {
+        val pick = authorityModelPick(value)
+        val sessionId = liveSessionId
+        if (pick == null || sessionId == null || !sessionAuthorityActive()) {
+            return rpc(
+                "config.set",
+                buildJsonObject {
+                    put("key", "model")
+                    put("value", value)
+                    if (confirmSelection) put("confirm_expensive_model", true)
+                    liveSessionId?.let { put("session_id", it) }
+                },
+            )
+        }
+        val held = pendingModelConfirmation
+            ?.takeIf { it.sessionId == sessionId && it.pick == pick }
+        // While a confirmed request's outcome is unknown, the same token is
+        // re-sent verbatim: it is still the same confirmed intent.
+        val confirm = held?.takeIf { confirmSelection || it.sent }?.token
+        if (confirm != null && held != null) {
+            pendingModelConfirmation = held.copy(sent = true)
+        }
+        val mutated = sessionMutate(
+            sessionId = sessionId,
+            operation = "model",
+            payload = buildJsonObject {
+                put("model", pick.model)
+                pick.provider?.let { put("provider", it) }
+                confirm?.let { put("confirm", it) }
             },
-        )
+            requireGeneration = true,
+        ).getOrElse { failure -> return Result.failure(failure) }
+        captureMutationFences(mutated, sessionId)
+        if (mutated.stringField("status") == "confirmation_required" ||
+            mutated.booleanField("confirm_required") == true
+        ) {
+            // A guarded target: nothing was written, and only the fresh token
+            // in `payload.confirm` applies it. Hold it for the user's answer.
+            mutated.stringField("confirm")?.let { token ->
+                pendingModelConfirmation = PendingModelConfirmation(
+                    sessionId = sessionId,
+                    pick = pick,
+                    token = token,
+                    sent = confirmSelection,
+                )
+            }
+            return Result.success(mutated)
+        }
+        if (held != null) pendingModelConfirmation = null
+        val answer = mutated.toMutableMap()
+        answer.putIfAbsent("value", JsonPrimitive(pick.model))
+        if (!answer.containsKey("warning")) {
+            (mutated["note"] as? JsonPrimitive)?.contentOrNull
+                ?.takeIf { it.isNotBlank() }
+                ?.let { note -> answer["warning"] = JsonPrimitive(note) }
+        }
+        // A pick on a running session is kept for the next turn: answer it the
+        // way the legacy config.set did so observers don't repaint too early.
+        if (mutated.stringField("status") == "deferred") {
+            answer.putIfAbsent("deferred", JsonPrimitive(true))
+        }
+        return Result.success(JsonObject(answer))
+    }
 
     /**
      * React to the newest message for a role without guessing a transcript row
@@ -3429,6 +3566,9 @@ class GatewayChatClient(
      * session can paint its real model up front rather than waiting for a turn.
      */
     private fun applySessionInfo(info: JsonObject) {
+        // `session.info` frames carry the CAS fences a later `session.mutate`
+        // must present (the authority stamps them at publish time).
+        captureMutationFences(info, liveSessionId)
         val contract = (info["desktop_contract"] as? JsonPrimitive)?.intOrNull
         if (contract != null && contract < 3) {
             _approvalModeCapability.value = GatewayApprovalModeCapability.Unsupported
@@ -3513,6 +3653,9 @@ class GatewayChatClient(
     private fun applySessionResultInfo(result: JsonObject) {
         _serverProject.value = null
         _serverTools.value = null
+        // The resume reply's TOP level answers the CAS fences; its embedded
+        // `info` block never carries them.
+        captureMutationFences(result, liveSessionId)
         (result["info"] as? JsonObject)?.let { applySessionInfo(it) }
     }
 
@@ -3705,6 +3848,9 @@ class GatewayChatClient(
         liveSessionId = live
         storedSessionId = stored
         liveSessionProfile = requestedProfile
+        // `session.create` answers the resume snapshot: adopt its fences now so
+        // the FIRST edit / model pick of a fresh session can be mutated.
+        captureMutationFences(created, live)
         if (cancelledTurnDrain?.storedSessionId != stored) cancelledTurnDrain = null
         if (settledTurnDrain?.storedSessionId != stored) settledTurnDrain = null
         turn.callbacks.onSessionId(stored)
@@ -3908,7 +4054,11 @@ class GatewayChatClient(
             if (error != null) {
                 val message = error.stringField("message") ?: "gateway rpc error"
                 val code = (error["code"] as? JsonPrimitive)?.intOrNull
-                pending.completeExceptionally(GatewayRpcException(message, code))
+                // Typed refusals ride their payload on `error.data` (the reason
+                // plus, for a fence refusal, the owner's fresh revision /
+                // execution generation — the retry fences below adopt).
+                val data = error["data"] as? JsonObject
+                pending.completeExceptionally(GatewayRpcException(message, code, data))
             } else {
                 val result = frame["result"] as? JsonObject ?: JsonObject(emptyMap())
                 // Capture on the reader thread. A coroutine may consume this snapshot only after
@@ -4701,8 +4851,8 @@ class GatewayChatClient(
         val id = rpcId.getAndIncrement()
         val deferred = CompletableDeferred<JsonObject>()
         pendingRpcs[id] = deferred
-        val connection = readySignal
-        val sessionAuthority = connection != null && connection === authorityReady && socket === webSocket
+        // The dialect belongs to the socket the frame is actually sent on.
+        val sessionAuthority = socket === webSocket && sessionAuthorityActive()
         val frame = buildJsonObject {
             put("jsonrpc", "2.0")
             put("id", id)
@@ -4719,6 +4869,166 @@ class GatewayChatClient(
             pendingRpcs.remove(id)
             Result.failure(if (e is GatewayRpcException) e else GatewayRpcException("$method timed out"))
         }
+    }
+
+    /**
+     * True only while THIS connection's `gateway.ready` advertised
+     * `session_authority`. The dialect is bound to the socket that announced
+     * it, never to a saved route — the same gate [rpc] applies per frame.
+     */
+    private fun sessionAuthorityActive(): Boolean {
+        val connection = readySignal
+        return connection != null && connection === authorityReady && webSocket != null
+    }
+
+    /**
+     * Adopt the CAS fences (`revision` / `execution_generation`) a
+     * create/resume answer or a `session.info` frame carries for [sessionId];
+     * ignored when the source carries no fence (the resume reply's embedded
+     * `info` block never does).
+     */
+    private fun captureMutationFences(source: JsonObject, sessionId: String?) {
+        if (sessionId.isNullOrBlank()) return
+        val revision = source.optionalLongField("revision") ?: return
+        val current = mutationFences
+        // Frames arrive in order on one socket, but never walk a fence backwards.
+        if (current != null && current.sessionId == sessionId && current.revision >= revision) return
+        mutationFences = MutationFences(
+            sessionId = sessionId,
+            revision = revision,
+            generation = source.optionalLongField("execution_generation")
+                ?: current?.takeIf { it.sessionId == sessionId }?.generation,
+        )
+    }
+
+    /**
+     * The fences an authority `session.mutate` must present: the cached answer
+     * for [sessionId], refreshed through one bounded `session.resume` when that
+     * session was never answered — the same snapshot read the classic CLI takes
+     * before every pick. The owner generation-fences policy writes (`model`);
+     * a transcript cut (`rewind`) needs only the revision.
+     */
+    private suspend fun mutationFencesFor(
+        sessionId: String,
+        requireGeneration: Boolean,
+    ): Result<MutationFences> {
+        fun cached(): MutationFences? = mutationFences?.takeIf {
+            it.sessionId == sessionId && (!requireGeneration || it.generation != null)
+        }
+        cached()?.let { return Result.success(it) }
+        val resumed = rpc(
+            "session.resume",
+            buildJsonObject {
+                put("session_id", sessionId)
+                put("cols", DEFAULT_COLS)
+                put("source", sessionSource)
+                // History is not the point of this read; the fences are.
+                put("omit_messages", true)
+                liveSessionProfile?.let { put("profile", it) }
+            },
+        )
+        val snapshot = resumed.getOrNull()
+        if (snapshot == null || snapshot.stringField("session_id") != sessionId) {
+            return Result.failure(
+                GatewayRpcException(
+                    "Session revision unavailable (" +
+                        (resumed.exceptionOrNull()?.message
+                            ?: "resume did not confirm this session") + ")",
+                ),
+            )
+        }
+        captureMutationFences(snapshot, sessionId)
+        return cached()?.let { Result.success(it) }
+            ?: Result.failure(
+                GatewayRpcException("Session revision unavailable; reopen the session before editing"),
+            )
+    }
+
+    /**
+     * One authority `session.mutate`: fenced with the session's current
+     * revision (and execution generation when [requireGeneration]), then
+     * retried ONCE at the fresh fences a `revision_conflict` /
+     * `stale_generation` refusal names — a refused mutation wrote nothing, and
+     * the SAME request id stays the owner's exact-retry receipt key.
+     */
+    private suspend fun sessionMutate(
+        sessionId: String,
+        operation: String,
+        payload: JsonObject,
+        requireGeneration: Boolean,
+    ): Result<JsonObject> {
+        val requestId = UUID.randomUUID().toString()
+        var fences = mutationFencesFor(sessionId, requireGeneration)
+            .getOrElse { failure -> return Result.failure(failure) }
+
+        fun frame(): JsonObject = buildJsonObject {
+            put("session_id", sessionId)
+            put("request_id", requestId)
+            put("expected_revision", fences.revision)
+            fences.generation?.let { put("expected_generation", it) }
+            put("operation", operation)
+            put("payload", payload)
+        }
+
+        val first = rpc("session.mutate", frame())
+        val failure = first.exceptionOrNull()
+        if (failure == null) {
+            first.getOrNull()?.let { captureMutationFences(it, sessionId) }
+            return first
+        }
+        val fresh = failure.mutationRefusalFences(sessionId, fences)
+            ?: return Result.failure(failure)
+        mutationFences = fresh
+        fences = fresh
+        val retried = rpc("session.mutate", frame())
+        retried.getOrNull()?.let { captureMutationFences(it, sessionId) }
+        return retried
+    }
+
+    /** The fresh fences a typed `session.mutate` refusal names; null when this failure is not a retryable fence refusal. */
+    private fun Throwable.mutationRefusalFences(
+        sessionId: String,
+        previous: MutationFences,
+    ): MutationFences? {
+        val refusal = (this as? GatewayRpcException)?.data ?: return null
+        val reason = refusal.stringField("reason") ?: return null
+        if (reason != "revision_conflict" && reason != "stale_generation") return null
+        val revision = refusal.optionalLongField("revision") ?: return null
+        return MutationFences(
+            sessionId = sessionId,
+            revision = revision,
+            generation = refusal.optionalLongField("execution_generation") ?: previous.generation,
+        )
+    }
+
+    /**
+     * The canonical `session.mutate {operation:"model"}` payload for the
+     * picker's `<model> [--provider <slug>] [--session]` value, or null for a
+     * shape the closed contract has no field for (`--global` and friends stay
+     * on `config.set` so the owner refuses them by name) — upstream Desktop's
+     * `pickerModelMutation` reads the same way.
+     */
+    private fun authorityModelPick(value: String): AuthorityModelPick? {
+        val tokens = value.trim().split(Regex("\\s+"))
+        val model = tokens.firstOrNull()?.takeIf { it.isNotBlank() } ?: return null
+        if (model.startsWith("-")) return null
+        var provider: String? = null
+        var index = 1
+        while (index < tokens.size) {
+            when (tokens[index]) {
+                // `--session` is a no-op: the canonical mutation is always
+                // session-scoped policy.
+                "--session" -> index += 1
+                "--provider" -> {
+                    provider = tokens.getOrNull(index + 1)
+                        ?.takeIf { it.isNotBlank() && !it.startsWith("-") }
+                        ?: return null
+                    index += 2
+                }
+                else -> return null
+            }
+        }
+        return AuthorityModelPick(model = model, provider = provider)
     }
 
     /**
@@ -5418,8 +5728,35 @@ internal enum class GatewayConnectFailureStage(val logName: String) {
 /** Server intentionally refused a durable resume; never create/fallback into a context-free turn. */
 internal class GatewayAuthoritativeResumeException(message: String) : Exception(message)
 
-/** [code] is the JSON-RPC error code when the failure came from the server (e.g. 4018, -32601). */
-internal class GatewayRpcException(message: String, val code: Int? = null) : Exception(message)
+/** The CAS fences an authority `session.mutate` presents, bound to the session they were read for. */
+private data class MutationFences(
+    val sessionId: String,
+    val revision: Long,
+    val generation: Long?,
+)
+
+/** A model pick the canonical mutation can express: `<model> [--provider <slug>]`. */
+private data class AuthorityModelPick(val model: String, val provider: String?)
+
+/** The owner's one-time `confirm` token for one guarded model target awaiting the user's answer. */
+private data class PendingModelConfirmation(
+    val sessionId: String,
+    val pick: AuthorityModelPick,
+    val token: String,
+    val sent: Boolean,
+)
+
+/**
+ * [code] is the JSON-RPC error code when the failure came from the server
+ * (e.g. 4018, -32601). [data] is the typed refusal payload the authority
+ * attaches: its `reason`, and on a fence refusal the fresh `revision` /
+ * `execution_generation` the retry adopts.
+ */
+internal class GatewayRpcException(
+    message: String,
+    val code: Int? = null,
+    val data: JsonObject? = null,
+) : Exception(message)
 
 private const val JSONRPC_METHOD_NOT_FOUND = -32601
 private const val ATTACH_IMAGE_MAX_BYTES = 25L * 1024L * 1024L
@@ -5777,6 +6114,10 @@ private fun approvalModeRequiresLaunchProfile(): GatewayRpcException =
     GatewayRpcException(
         "profile approval mode is read-only for multiplexed non-launch profiles",
     )
+
+private fun JsonObject.optionalLongField(key: String): Long? =
+    (get(key) as? JsonPrimitive)?.longOrNull
+        ?: (get(key) as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
 
 private fun JsonObject.stringField(key: String): String? =
     (get(key) as? JsonPrimitive)?.contentOrNull
