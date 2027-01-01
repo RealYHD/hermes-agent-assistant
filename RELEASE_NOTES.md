@@ -1,4 +1,4 @@
-# Hermes Agent Assistant Android v0.6.0
+# Hermes Agent Assistant Android v0.7.0
 
 **Release Date:** January 1, 2027
 
@@ -10,18 +10,18 @@ Verify the download against `SHA256SUMS.txt`.
 
 ## Summary
 
-The last of the old-brand surfaces are on the palette. The getting-started hero no longer shows the baked purple-on-black logo: it draws the launcher glyph tinted with the active palette. The terminal shell and its webview host move from the old `#1A1A2E` to brand ink-dark, and the destructive-action scrim and about tile read the themed background.
+First release under the fork's own 0.x numbering. The launcher glyph now holds a phone instead of a clipboard and inverts with day/night like the app; the remaining old-theme surfaces are mapped onto the brand palette; the README is repositioned as the phone side of your Hermes agent with a new brand banner, fork attribution and a no-affiliation line.
 
 ## Changed
 
-- Getting-started hero: launcher glyph on a themed disc replaces `onboarding_hero_option1.png`.
-- Terminal shell background and WebView host color: `#1A1A2E` → brand ink-dark `#0B0B0D` (terminal stays dark by design for xterm).
-- Destructive-action scrim and about tile background follow `RelayRefresh.Background`.
-- IDE preview backgrounds aligned (developer surfaces only).
-- Everything else carries over from 0.5.0 (onboarding theme hook, Nous Ink default brand, release-signed APKs).
+- Launcher icon: phone-glyph ink mark (clipboard retired), adaptive background paper by day / ink by night, cream glyph variant for night.
+- In-app icon surfaces (onboarding hero, about tile) tint the glyph with the active palette.
+- Theme sweep: status and category colors across badges, banners, wizard, timeline, voice and QR surfaces read `RelayRefresh.Green/Amber/Danger` and palette accents; terminal + webview host on brand ink-dark.
+- README: repositioned copy, new banner, fork attribution to ostrolucky/hermes-relay, no-affiliation note, Play badge dropped.
+- Versioning reset: fork releases renumbered to 0.x; versionCode stays monotonic.
 
 ## Install / Verify
 
-- App version: **0.6.0** (versionCode **66**).
+- App version: **0.7.0** (versionCode **67**).
 - Requires a Hermes gateway v1.1.2+ (session-authority aware). Legacy gateways keep the pre-authority frame behavior.
 - Signed with the stable release keystore since 0.4.0 — no uninstall needed to update from a stable-key build.
