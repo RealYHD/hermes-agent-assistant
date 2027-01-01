@@ -4,19 +4,19 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Android 1.25.0] - 2027-01-01
+## [Android 0.6.0] - 2027-01-01
 
 ### Changed
 
 - Old-theme sweep: getting-started hero draws the launcher glyph in palette colors (no baked purple logo PNG); terminal shell + webview host on brand ink-dark; destructive-action scrim and about tile follow the themed background.
 
-## [Android 1.24.0] - 2027-01-01
+## [Android 0.5.0] - 2027-01-01
 
 ### Changed
 
 - Onboarding (first-run setup) hooked into the active theme: accent, CTA gradient, status dot, and hero tints follow the brand palette in light and dark.
 
-## [Android 1.23.0] - 2027-01-01
+## [Android 0.4.0] - 2027-01-01
 
 ### Changed
 
@@ -24,13 +24,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - Notification channels carry the brand accent (light and night variants) across chat, triggers, proactive, turn-complete, wake word, keep-alive, and sign-in.
 - Brand copy pass: app-identity surfaces say Hermes Agent Assistant instead of Hermes-Relay.
 
-## [Android 1.22.0] - 2027-01-01
+## [Android 0.3.0] - 2027-01-01
 
 ### Changed
 
 - New adaptive launcher icon: Nous Girl ink mark holding a clipboard with a black checkmark on off-white `#F7F5F0`; replaces the Chevron Compass foreground.
 
-## [Android 1.21.0] - 2027-01-01
+## [Android 0.2.0] - 2027-01-01
 
 ### Changed
 
@@ -41,7 +41,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ### Bug Fixes
 
-* **android:** align 1.20.0 release-note surfaces with the checker ([a603b6a](https://github.com/RealYHD/hermes-agent-assistant/commit/a603b6ad8490924ed2f51ac85f591ad525c66aad))
+* **android:** align 0.1.0 release-note surfaces with the checker ([a603b6a](https://github.com/RealYHD/hermes-agent-assistant/commit/a603b6ad8490924ed2f51ac85f591ad525c66aad))
 
 ## [Plugin 1.14.1] - 2027-01-01
 
@@ -50,7 +50,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 * **release:** regenerate package-lock.json with npm 10 ([8dbc3c5](https://github.com/RealYHD/hermes-agent-assistant/commit/8dbc3c5e3cd0e0a44d66a427b4cadd358e542606))
 
-## [Android 1.20.0] - 2027-01-01
+## [Android 0.1.0] - 2027-01-01
 
 First RealYHD fork release. Restores chat and session control against
 Hermes gateway v1.1.2+ and switches the Android release pipeline to

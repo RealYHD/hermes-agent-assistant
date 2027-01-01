@@ -2,7 +2,7 @@
   "schema": 3,
   "versions": [
     {
-      "version": "1.25.0",
+      "version": "0.6.0",
       "title": "Old-Theme Sweep",
       "date": "2027-01-01",
       "summary": "Last of the old-brand surfaces moved onto the palette: the getting-started hero now draws the launcher glyph in theme colors instead of a baked purple logo, and the terminal shell, destructive-action scrim, and about tile follow the brand surfaces.",
@@ -18,7 +18,7 @@
       "playNotes": "Getting-started screens now show the current brand mark in your theme's colors."
     },
     {
-      "version": "1.24.0",
+      "version": "0.5.0",
       "title": "Onboarding Re-themed",
       "date": "2027-01-01",
       "summary": "First-run setup now follows the selected brand theme: onboarding accents, gradient, status dot, and hero tints read the active palette, and the sphere intro and splash already follow light/dark.",
@@ -34,7 +34,7 @@
       "playNotes": "First-run setup now follows your theme: onboarding accents and tints match the active brand theme."
     },
     {
-      "version": "1.23.0",
+      "version": "0.4.0",
       "title": "Nous Ink Brand",
       "date": "2027-01-01",
       "summary": "The app adopts the Nous Ink identity: a paper-light and ink-dark default brand theme, notification channels tinted with the brand accent, and an app-identity copy pass across headers, onboarding, and channel descriptions.",
@@ -64,7 +64,7 @@
       "playNotes": "New Nous Ink default theme (paper light / ink dark with electric-blue accent), branded notification accents, and a brand copy pass."
     },
     {
-      "version": "1.22.0",
+      "version": "0.3.0",
       "title": "New App Icon",
       "date": "2027-01-01",
       "summary": "The launcher icon is now the Hermes Agent Assistant mark: the Nous Girl ink illustration holding a clipboard with a black checkmark, on an off-white adaptive background.",
@@ -80,7 +80,7 @@
       "playNotes": "New launcher icon: the Nous Girl ink mark holding a clipboard, on off-white."
     },
     {
-      "version": "1.21.0",
+      "version": "0.2.0",
       "title": "Introducing Hermes Agent Assistant",
       "date": "2027-01-01",
       "summary": "The app is renamed to Hermes Agent Assistant. Chat, edit, and model switching against Hermes gateway v1.1.2+ work with the session-authority protocol; releases are sideload-only from the release page.",
@@ -101,7 +101,7 @@
       "sections": []
     },
     {
-      "version": "1.20.0",
+      "version": "0.1.0",
       "title": "Reliable chats on Hermes 1.1+",
       "date": "2027-01-01",
       "summary": "Sending, editing, regenerating, and switching models now work against the Hermes gateway v1.1.2+ session-authority protocol. Dashboard voice failures recover gracefully, and navigation opens once.",

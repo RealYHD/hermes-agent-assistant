@@ -1,4 +1,4 @@
-v1.25.0 - Old-Theme Sweep
+v0.6.0 - Old-Theme Sweep
 
 Summary
 * Last of the old-brand surfaces moved onto the palette: the getting-started hero now draws the launcher glyph in theme colors instead of a baked purple logo, and the terminal shell, destructive-action scrim, and about tile follow the brand surfaces.
