@@ -1,4 +1,4 @@
-# Hermes Agent Assistant Android v1.20.0
+# Hermes-Relay Android v1.20.0
 
 **Release Date:** January 1, 2027
 
