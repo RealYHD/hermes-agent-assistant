@@ -341,9 +341,9 @@ class NativeDashboardSignInCoordinator(
 
     private companion object {
         private val CALLBACK_STYLE = """
-            :root{color-scheme:dark;font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#08090d;color:#f7f4ff}
+            :root{color-scheme:dark;font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#0b0b0d;color:#f7f4ff}
             *{box-sizing:border-box}
-            body{margin:0;min-height:100vh;min-height:100svh;background:#08090d}
+            body{margin:0;min-height:100vh;min-height:100svh;background:#0b0b0d}
             .shell{min-height:100vh;min-height:100svh;display:grid;place-items:center;padding:max(24px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left))}
             .card{position:relative;width:min(100%,460px);overflow:hidden;border:1px solid #2d2938;border-radius:18px;background:#111219;padding:32px 28px 28px;box-shadow:0 18px 48px rgba(0,0,0,.34);animation:card-in 220ms ease-out both}
             .status-rail{position:absolute;inset:0 auto 0 0;width:4px;background:#9b6bf0}

@@ -69,6 +69,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.hermesandroid.relay.R
 import com.hermesandroid.relay.ui.theme.appearanceRoundedCornerShape
+import com.hermesandroid.relay.ui.theme.RelayRefresh
 import com.hermesandroid.relay.data.BuildFlavor
 import com.hermesandroid.relay.permissions.AppPermissionStatus
 import com.hermesandroid.relay.permissions.AppPermissionStatusProbe
@@ -528,7 +529,7 @@ private fun NeedBadge(text: String) {
 @Composable
 private fun StatusBadge(label: String, granted: Boolean) {
     val tint = if (granted) {
-        Color(0xFF4CAF50)
+        RelayRefresh.Green
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }

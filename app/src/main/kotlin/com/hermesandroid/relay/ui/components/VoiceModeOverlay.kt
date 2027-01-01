@@ -124,6 +124,7 @@ import java.io.File
 import androidx.compose.ui.res.stringResource
 import com.hermesandroid.relay.R
 import com.hermesandroid.relay.ui.theme.appearanceRoundedCornerShape
+import com.hermesandroid.relay.ui.theme.RelayRefresh
 
 internal const val VOICE_MODE_MIC_TEST_TAG = "voiceModeMic"
 internal const val VOICE_FOCUS_SPLIT_LAYOUT_TEST_TAG = "voiceFocusSplitLayout"
@@ -839,9 +840,9 @@ private fun VoiceMicButton(
     // interrupts TTS; the old tertiary (green-ish) read as "playing" and
     // users didn't realize they could stop the agent.
     val containerColor = when (uiState.state) {
-        VoiceState.Listening -> Color(0xFFE53935)
-        VoiceState.Speaking -> Color(0xFFE53935)
-        VoiceState.Transcribing, VoiceState.Thinking -> Color(0xFFE53935)
+        VoiceState.Listening -> RelayRefresh.Danger
+        VoiceState.Speaking -> RelayRefresh.Danger
+        VoiceState.Transcribing, VoiceState.Thinking -> RelayRefresh.Danger
         VoiceState.Error -> MaterialTheme.colorScheme.errorContainer
         else -> MaterialTheme.colorScheme.primary
     }

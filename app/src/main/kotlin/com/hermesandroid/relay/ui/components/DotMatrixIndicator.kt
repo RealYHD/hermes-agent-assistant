@@ -12,6 +12,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.hermesandroid.relay.ui.theme.HermesRelayTheme
+import com.hermesandroid.relay.ui.theme.RelayRefresh
 import com.hermesandroid.relay.ui.theme.LocalBrand
 import kotlin.math.PI
 import kotlin.math.abs
@@ -285,6 +286,6 @@ private fun buildMatrixFrames(
 @Composable
 private fun DotMatrixIndicatorPreview() {
     HermesRelayTheme {
-        DotMatrixIndicator(color = Color(0xFF7C4DFF), pattern = ThinkingMatrixPattern.Pulse)
+        DotMatrixIndicator(color = RelayRefresh.Electric, pattern = ThinkingMatrixPattern.Pulse)
     }
 }

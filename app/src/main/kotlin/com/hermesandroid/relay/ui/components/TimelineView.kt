@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hermesandroid.relay.R
+import com.hermesandroid.relay.ui.theme.RelayRefresh
 import com.hermesandroid.relay.data.ToolCallEvent
 import com.hermesandroid.relay.diagnostics.CheckStatus
 import com.hermesandroid.relay.diagnostics.StatusCheck
@@ -413,8 +414,8 @@ private fun statusSummary(checks: List<StatusCheck>): String {
 /** Dot/pill colour per [CheckStatus]: green / amber / error-red / gray. */
 @Composable
 private fun CheckStatus.statusColor(): Color = when (this) {
-    CheckStatus.Pass -> Color(0xFF4CAF50)
-    CheckStatus.Warn -> Color(0xFFFFB300)
+    CheckStatus.Pass -> RelayRefresh.Green
+    CheckStatus.Warn -> RelayRefresh.Amber
     CheckStatus.Fail -> MaterialTheme.colorScheme.error
     CheckStatus.Unknown -> MaterialTheme.colorScheme.onSurfaceVariant
 }
@@ -654,10 +655,10 @@ internal fun buildTimelineEvents(
 
 @Composable
 private fun TimelineEventKind.color(): Color = when (this) {
-    TimelineEventKind.ChatMessage -> Color(0xFF4FC3F7)     // blue
-    TimelineEventKind.ToolCall -> Color(0xFFFFB74D)        // orange
-    TimelineEventKind.VoiceTurn -> Color(0xFFBA68C8)       // purple
-    TimelineEventKind.ProfileSwitch -> Color(0xFF81C784)   // green
+    TimelineEventKind.ChatMessage -> RelayRefresh.Cyan     // blue
+    TimelineEventKind.ToolCall -> RelayRefresh.Amber        // orange
+    TimelineEventKind.VoiceTurn -> RelayRefresh.Purple       // purple
+    TimelineEventKind.ProfileSwitch -> RelayRefresh.Green   // green
     TimelineEventKind.ConnectionEvent -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 

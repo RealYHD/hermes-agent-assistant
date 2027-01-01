@@ -40,6 +40,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import com.hermesandroid.relay.R
+import com.hermesandroid.relay.ui.theme.RelayRefresh
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.hermesandroid.relay.data.BridgeActivityEntry
@@ -216,10 +217,10 @@ private fun StatusDot(status: BridgeActivityStatus) {
     val (icon, tint) = when (status) {
         BridgeActivityStatus.Pending -> Icons.Filled.HourglassEmpty to
             MaterialTheme.colorScheme.onSurfaceVariant
-        BridgeActivityStatus.Success -> Icons.Filled.CheckCircle to Color(0xFF4CAF50)
+        BridgeActivityStatus.Success -> Icons.Filled.CheckCircle to RelayRefresh.Green
         BridgeActivityStatus.Failed -> Icons.Filled.Error to
             MaterialTheme.colorScheme.error
-        BridgeActivityStatus.Blocked -> Icons.Filled.Block to Color(0xFFFFA726)
+        BridgeActivityStatus.Blocked -> Icons.Filled.Block to RelayRefresh.Amber
     }
     Icon(
         imageVector = icon,
