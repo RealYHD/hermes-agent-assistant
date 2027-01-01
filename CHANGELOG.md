@@ -1,3 +1,10 @@
+## [1.14.1](https://github.com/RealYHD/hermes-agent-assistant/compare/server-v1.14.0...server-v1.14.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **release:** regenerate package-lock.json with npm 10 ([8dbc3c5](https://github.com/RealYHD/hermes-agent-assistant/commit/8dbc3c5e3cd0e0a44d66a427b4cadd358e542606))
+
 # Changelog
 
 All notable changes to this project will be documented in this file.
