@@ -17,7 +17,7 @@
   <a href="https://developer.android.com/about/versions/oreo"><img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84.svg?logo=android&logoColor=white" alt="Android 8.0+"></a>
   <a href="https://github.com/RealYHD/hermes-agent-assistant/actions/workflows/ci-android.yml"><img src="https://github.com/RealYHD/hermes-agent-assistant/actions/workflows/ci-android.yml/badge.svg" alt="Android CI"></a>
   <a href="https://github.com/RealYHD/hermes-agent-assistant/releases"><img src="https://img.shields.io/github/v/release/RealYHD/hermes-agent-assistant?filter=android-v*&label=release&color=8B5CF6" alt="Latest release"></a>
-  <a href="https://github.com/RealYHD/hermes-agent-assistant/tree/main/desktop"><img src="https://img.shields.io/badge/CLI-beta-756cff.svg" alt="CLI (beta)"></a>
+  <a href="https://github.com/RealYHD/hermes-agent-assistant/tree/main/desktop"><img src="https://img.shields.io/badge/CLI-deprecated-9ca3af.svg" alt="CLI (deprecated)"></a>
 </p>
 
 <p align="center">
@@ -42,12 +42,12 @@
 This fork makes the Android app **the phone side of your Hermes agent**: an assistant app on the device you carry that the agent itself can operate. The brain stays on your own machine — the app is where the agent's hands land when the job is on a phone.
 
 - **📱 Android app** — streaming chat, hands-free voice, native plugin pages, and the full Hermes dashboard (models, keys, skills, profiles), rebuilt native. With device control enabled, your agent reads the screen and acts on the phone for you; every action stays consent-gated and approval-tracked.
-- **⌨️ Hermes-Relay CLI** *(beta)* — a single binary that gives the agent **hands on any machine you pair**: files, terminal, search, screenshots — consent-gated.
+- **⌨️ Hermes-Relay CLI** *(deprecated)* — superseded: the official Hermes Desktop app already provides computer use on your own machine (remote `computer_use`, files and terminal over the Desktop connection). Kept only for wire compatibility and headless machines without the Desktop app.
 
-A vanilla [hermes-agent](https://github.com/NousResearch/hermes-agent) install is enough for the upstream standard path: chat, management, voice, inbound files, Petdex, and ordinary installed-plugin pages. The Hermes-Relay plugin is optional for that base but encouraged for the complete current experience: Terminal/TUI, notifications, desktop tools, enhanced voice, Relay sessions, page drafts, optional Device Control, and media compatibility or metadata. Hermes-Relay prefers compatible upstream surfaces as they become available instead of keeping duplicate extension paths. **Connect Hermes first, then grant Hermes-Relay separately; the same one-time invite contract pairs Android or the Desktop CLI.**
+A vanilla [hermes-agent](https://github.com/NousResearch/hermes-agent) install is enough for the upstream standard path: chat, management, voice, inbound files, Petdex, and ordinary installed-plugin pages. The Hermes Agent Assistant plugin is optional for that base but encouraged for the complete current experience: Terminal/TUI, notifications, desktop tools, enhanced voice, Relay sessions, page drafts, optional Device Control, and media compatibility or metadata. Hermes Agent Assistant prefers compatible upstream surfaces as they become available instead of keeping duplicate extension paths. **Connect Hermes first, then grant Hermes Agent Assistant separately; the same one-time invite contract pairs Android or the Desktop CLI.**
 
 <p align="center">
-  <img src="assets/readme-connection-map-v2.png" alt="How Hermes-Relay connects — Dashboard and Gateway own the standard Android path for Chat, Manage, Voice, and inbound files; the optional Relay plugin separately adds Android enhancements plus CLI and UI tools; sideload adds Device Control." width="1000">
+  <img src="assets/readme-connection-map-v2.png" alt="How Hermes-Relay connects — Dashboard and Gateway own the standard Android path for Chat, Manage, Voice, and inbound files; the optional Hermes Agent Assistant plugin separately adds Android enhancements plus CLI and UI tools; sideload adds Device Control." width="1000">
 </p>
 
 ## Quick Start (Android)
@@ -144,7 +144,7 @@ manual fallbacks when QR or clipboard transfer is unavailable.
 [Desktop CLI pairing](https://github.com/RealYHD/hermes-agent-assistant/tree/main/docs) ·
 [server, TLS, legacy install, and uninstall reference](https://github.com/RealYHD/hermes-agent-assistant/tree/main/docs)
 
-**Requirements:** Android 8.0+ (SDK 26) · current upstream [hermes-agent](https://github.com/NousResearch/hermes-agent) with the Dashboard/Gateway enabled · Python 3.11+ when installing the Hermes-Relay plugin. Direct API is optional; the Hermes-Relay plugin is encouraged for the complete experience.
+**Requirements:** Android 8.0+ (SDK 26) · current upstream [hermes-agent](https://github.com/NousResearch/hermes-agent) with the Dashboard/Gateway enabled · Python 3.11+ when installing the Hermes Agent Assistant plugin. Direct API is optional; the Hermes Agent Assistant plugin is encouraged for the complete experience.
 
 ## Screenshots
 
@@ -201,7 +201,9 @@ tracked independently so community corrections remain easy to contribute.
 
 > Sideload builds add direct SMS, contact search, one-tap dialing, and location awareness — handy for fully hands-free intents like *"text Sam I'll be 10 minutes late."* See [Release tracks](https://github.com/RealYHD/hermes-agent-assistant/tree/main/docs).
 
-## Hands on any machine — the Hermes-Relay CLI&nbsp;<sub>(beta)</sub>
+## Hands on any machine — the Hermes-Relay CLI&nbsp;<sub>(deprecated)</sub>
+
+> **Deprecated in this fork.** The official Hermes Desktop app already handles this use case: remote computer use (`device="user"`) drives your own machine's screen, files and terminal over the Desktop app connection, with per-machine consent gates. New setups should use Hermes Desktop instead of pairing a CLI host. The CLI binaries are kept only for wire compatibility and for headless machines where the Desktop app cannot run; the binary name `hermes-relay` is unchanged for compatibility.
 
 > **Beta.** Self-contained CLI binaries ship for Windows x64, Linux x64/arm64, and macOS x64/arm64 — no Node required. Windows also has an optional compact management tray. Assets are unsigned during the experimental phase, so SmartScreen / Gatekeeper warnings are expected.
 
@@ -252,7 +254,7 @@ CLI          (WSS)      --> Relay             (:8767)   [machine tools, tui, ter
 Standard connections keep Chat on the Hermes Dashboard/Gateway. Explicit API-only
 connections use the upstream Direct API SSE path with an API key. Manage and Vanilla Hermes
 voice ride the Hermes dashboard with its own one-time sign-in, so a vanilla
-install needs no plugin for those surfaces or ordinary inbound files. The optional relay on `:8767` adds
+install needs no plugin for those surfaces or ordinary inbound files. The optional Hermes Agent Assistant plugin on `:8767` adds
 terminal, bridge phone control, media compatibility/metadata, machine tools, and
 relay-side voice, which is preferred automatically when paired. One QR can
 configure API, dashboard, and relay routes without merging their auth models.
@@ -284,7 +286,7 @@ Read the canonical setup recipe before acting:
   https://raw.githubusercontent.com/RealYHD/hermes-agent-assistant/main/skills/devops/hermes-relay-self-setup/SKILL.md
 
 Then guide me through:
-- Verifying hermes-agent is already installed (it's a prerequisite — Hermes-Relay is a plugin, not standalone)
+- Verifying hermes-agent is already installed (it's a prerequisite — Hermes Agent Assistant is a plugin, not standalone)
 - Running the server-plugin install one-liner: `curl -fsSL https://raw.githubusercontent.com/RealYHD/hermes-agent-assistant/main/install.sh | bash`
 - Connecting my phone by Vanilla Hermes API URL/key first, then optionally pairing Relay via `hermes pair` or `/hermes-relay-pair` for power tools; OR pairing my laptop via the Hermes-Relay CLI (`irm https://raw.githubusercontent.com/RealYHD/hermes-agent-assistant/main/desktop/scripts/install.ps1 | iex` on Windows, then `hermes-relay pair --remote ws://<host>:8767`)
 - Verifying with `hermes-status` (server) or `hermes-relay doctor` (CLI)

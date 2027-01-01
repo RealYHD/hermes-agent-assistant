@@ -657,7 +657,7 @@ def _format_openai_error(event: dict[str, Any]) -> str:
 def _default_instructions(config: RealtimeAgentSessionConfig) -> str:
     profile = config.profile or "active Hermes profile"
     return (
-        "You are the voice front-end for Hermes Relay. Use the provided Hermes "
+        "You are the voice front-end for Hermes Agent Assistant. Use the provided Hermes "
         "functions for user requests that need memory, tools, device or desktop "
         "actions, confirmations, persistent context, research, current facts, "
         "news, external data, live checks, latest/versioned info, personal or "

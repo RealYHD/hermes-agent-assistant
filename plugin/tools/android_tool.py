@@ -1,5 +1,5 @@
 """
-hermes-relay plugin — registers android_* tools into hermes-agent registry.
+Hermes Agent Assistant plugin — registers android_* tools into hermes-agent registry.
 
 Tools registered:
   - android_ping              check bridge connectivity
@@ -34,7 +34,7 @@ Tools registered:
   - android_search_contacts   search contacts by name (C2, sideload only)
   - android_call              dial a phone number (C3)
   - android_send_sms          send an SMS via SmsManager (C4, sideload only)
-  - android_return_to_hermes  bring Hermes Relay back to foreground
+  - android_return_to_hermes  bring Hermes Agent Assistant back to foreground
   - android_share_media       share text/files/attachments via Android share UI
   - android_send_mms          open MMS compose/share handoff with attachments
 """
@@ -76,7 +76,7 @@ except ImportError:  # pragma: no cover - direct-script fallback
 # ── Config ────────────────────────────────────────────────────────────────────
 #
 # Architecture: Phone connects OUT to Hermes server via WebSocket (NAT-friendly).
-# The unified Hermes-Relay server runs on 127.0.0.1:8767 and multiplexes the
+# The unified Hermes Agent Assistant server runs on 127.0.0.1:8767 and multiplexes the
 # bridge channel alongside chat, terminal, media, and voice. The legacy
 # standalone bridge relay on port 8766 was retired in Phase 3 Wave 1.
 #
@@ -989,7 +989,7 @@ def android_event_stream(enabled: bool = True) -> str:
 # so that a structured ``permission_denied`` error from the phone gets
 # upgraded into actionable LLM-facing copy instead of being passed through
 # as the raw bridge error string. The LLM then has a clear path to tell the
-# user what to do ("open Settings > Apps > Hermes Relay > Permissions") and
+# user what to do ("open Settings > Apps > Hermes Agent Assistant > Permissions") and
 # stop hallucinating about why a contact lookup or SMS dispatch failed.
 #
 # Returns a dict in one of three shapes:
@@ -1044,7 +1044,7 @@ def _maybe_jit_permission_response(
     explanation = (
         f"User has not granted {friendly} permission "
         f"({permission}). They can enable it in Settings > Apps > "
-        f"Hermes Relay > Permissions. Tool: {tool_name}."
+        f"Hermes Agent Assistant > Permissions. Tool: {tool_name}."
     )
     return {
         "ok": False,
@@ -1140,7 +1140,7 @@ def android_send_sms(to: str, body: str) -> str:
 
     **Sideload flavor only.** Returns an error on googlePlay builds because
     ``SEND_SMS`` requires a Play Store policy declaration + default-SMS-app
-    status that Hermes-Relay deliberately doesn't carry.
+    status that Hermes Agent Assistant deliberately doesn't carry.
 
     Replaces the older voice-to-bridge flow that tapped through the default
     SMS app's UI (fragile against Samsung Messages / Google Messages / carrier
@@ -1164,7 +1164,7 @@ def android_send_sms(to: str, body: str) -> str:
 
 def android_return_to_hermes() -> str:
     """
-    Bring the Hermes Relay app back to the foreground after a bridge task
+    Bring the Hermes Agent Assistant app back to the foreground after a bridge task
     opened another app. This is the explicit tool counterpart to the phone's
     auto-return safety net.
     """
@@ -1340,7 +1340,7 @@ def android_send_mms(
 ) -> str:
     """
     Open the user's messaging app with MMS attachments prepared. Android only
-    permits true background MMS send for the default SMS app, so Hermes Relay
+    permits true background MMS send for the default SMS app, so Hermes Agent Assistant
     performs a user-mediated compose handoff instead of pretending it can
     silently confirm carrier delivery.
     """
@@ -1478,7 +1478,7 @@ def android_setup(
             return json.dumps({
                 "status": "error",
                 "message": (
-                    "Unified Hermes-Relay is not running on "
+                    "Unified Hermes Agent Assistant is not running on "
                     f"127.0.0.1:{port}. Start it with "
                     "`systemctl --user start hermes-relay` and retry."
                 ),
@@ -1505,7 +1505,7 @@ def android_setup(
             "server_address": server_address,
             "user_instructions": (
                 "Run `hermes-pair` on this host, scan the resulting QR "
-                "from the Hermes-Relay app (Settings → Connection → Scan "
+                "from the Hermes Agent Assistant app (Settings → Connection → Scan "
                 "Pairing QR), then re-run android_setup or any other "
                 "android_* tool."
             ),
@@ -1721,7 +1721,7 @@ def android_clipboard_read() -> str:
     treated as an error — the user simply hasn't copied anything).
 
     Android 12+ privacy note: on API 31+, reading the clipboard from a
-    background app shows a system toast like "Hermes-Relay pasted from
+    background app shows a system toast like "Hermes Agent Assistant pasted from
     your clipboard". This is a system-level privacy feature we can't
     suppress and shouldn't try to.
     """
@@ -1741,10 +1741,10 @@ def android_clipboard_write(text: str) -> str:
 
     The clipboard entry is labeled "hermes" so any other app that
     inspects primaryClipDescription.label can see the content came
-    from Hermes-Relay (useful for attribution or audit trails).
+    from Hermes Agent Assistant (useful for attribution or audit trails).
 
     Android 12+ privacy note: on API 31+, writing to the clipboard
-    shows a system toast like "Hermes-Relay copied". This is a
+    shows a system toast like "Hermes Agent Assistant copied". This is a
     system-level privacy feature we can't suppress and shouldn't try
     to — the user always knows when the agent touched their clipboard.
     """
@@ -2237,7 +2237,7 @@ _SCHEMAS = {
             "{\"text\": \"...\"} on success; an empty string means nothing "
             "is currently copied (empty is NOT an error). Note: on Android "
             "12+ (API 31+) reading the clipboard shows a system toast "
-            "'Hermes-Relay pasted from your clipboard' — this is a "
+            "'Hermes Agent Assistant pasted from your clipboard' — this is a "
             "system-level privacy feature and cannot be suppressed."
         ),
         "parameters": {"type": "object", "properties": {}, "required": []},
@@ -2249,7 +2249,7 @@ _SCHEMAS = {
             "Empty strings are allowed (they effectively clear the "
             "clipboard). The clip is labeled 'hermes' so other apps can "
             "see the source. Note: on Android 12+ (API 31+) writing to "
-            "the clipboard shows a system toast 'Hermes-Relay copied' — "
+            "the clipboard shows a system toast 'Hermes Agent Assistant copied' — "
             "this is a system-level privacy feature and cannot be "
             "suppressed."
         ),
@@ -2525,7 +2525,7 @@ _SCHEMAS = {
     "android_return_to_hermes": {
         "name": "android_return_to_hermes",
         "description": (
-            "Bring the Hermes Relay app back to the foreground after a "
+            "Bring the Hermes Agent Assistant app back to the foreground after a "
             "bridge task opens another app. Use this as the cleanup step "
             "after open_app, send_intent, share_media, or send_mms flows."
         ),

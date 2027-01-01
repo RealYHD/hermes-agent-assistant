@@ -43,7 +43,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="hermes-voice-lab",
         description=(
             "Standalone provider-lab CLI for voice experiments. This does not "
-            "start or modify Hermes-Relay routes."
+            "start or modify Hermes Agent Assistant routes."
         ),
     )
     sub = parser.add_subparsers(dest="command", required=True)

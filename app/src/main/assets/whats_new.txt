@@ -1,10 +1,8 @@
-v0.7.0 - Phone Glyph + 0.x Reset
+v0.8.0 - Server-Plugin Rebrand + CLI Deprecation
 
 Summary
-* First tagged release under the fork's 0.x numbering: phone-glyph launcher icon with day/night inversion, palette sweep of the remaining old-theme surfaces, and the repositioned README with the new brand banner.
+* The optional server-side plugin and its docs are rebranded to Hermes Agent Assistant with wire-compat identifiers untouched, and the Hermes-Relay CLI is marked deprecated: official Hermes Desktop computer use already covers the paired-machine use case.
 
 Highlights
-* Launcher glyph holds a phone — Clipboard mark retired: phone-glyph ink mark inverts with day/night (paper/ink adaptive background, cream night glyph); in-app surfaces tint it with the active palette.
-
-Improved
-* Old-theme sweep complete — Status and category colors across badges, banners, wizard, timeline, voice and QR surfaces read the palette; terminal and webview host move to brand ink-dark.
+* Server plugin rebranded — User-visible strings across plugin/, dashboard bundle and docs now read Hermes Agent Assistant; fork attribution kept, wire contracts (routes, headers, scheme, ports, config keys) byte-identical.
+* Relay CLI deprecated — README marks the Hermes-Relay CLI deprecated: official Hermes Desktop remote computer use covers paired-machine control; binaries kept for wire compat and headless hosts.

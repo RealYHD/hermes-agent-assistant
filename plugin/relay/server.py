@@ -4162,7 +4162,7 @@ _UPDATE_CHECK_TTL: float = 3600.0
 
 
 async def handle_relay_update_check(request: web.Request) -> web.Response:
-    """Report whether a newer hermes-relay plugin release is available.
+    """Report whether a newer Hermes Agent Assistant plugin release is available.
 
     The dashboard has its own (loopback) update-check; this is the **app-facing**
     twin on the relay port so the phone can surface a soft "your relay is behind"
@@ -5298,7 +5298,7 @@ def _create_ssl_context(config: RelayConfig) -> ssl.SSLContext | None:
 def main() -> None:
     """Parse CLI arguments and start the relay server."""
     parser = argparse.ArgumentParser(
-        description="Hermes-Relay Server — WSS server for the Android app"
+        description="Hermes Agent Assistant Server — WSS server for the Android app"
     )
     parser.add_argument(
         "--host",
@@ -5383,7 +5383,7 @@ def main() -> None:
     parser.add_argument(
         "--version",
         action="version",
-        version=f"hermes-relay {__version__}",
+        version=f"Hermes Agent Assistant {__version__}",
     )
 
     args = parser.parse_args()

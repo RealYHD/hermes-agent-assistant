@@ -1,4 +1,4 @@
-# Hermes Agent Assistant Android v0.7.0
+# Hermes Agent Assistant Android v0.8.0
 
 **Release Date:** January 1, 2027
 
@@ -10,18 +10,16 @@ Verify the download against `SHA256SUMS.txt`.
 
 ## Summary
 
-First release under the fork's own 0.x numbering. The launcher glyph now holds a phone instead of a clipboard and inverts with day/night like the app; the remaining old-theme surfaces are mapped onto the brand palette; the README is repositioned as the phone side of your Hermes agent with a new brand banner, fork attribution and a no-affiliation line.
+The server-side plugin and its docs are rebranded to Hermes Agent Assistant — user-visible strings only, with every wire-compat identifier (routes, headers, pairing scheme, ports, config keys, tool names) byte-identical — and the Hermes-Relay CLI is marked deprecated: official Hermes Desktop remote computer use already covers the paired-machine use case.
 
 ## Changed
 
-- Launcher icon: phone-glyph ink mark (clipboard retired), adaptive background paper by day / ink by night, cream glyph variant for night.
-- In-app icon surfaces (onboarding hero, about tile) tint the glyph with the active palette.
-- Theme sweep: status and category colors across badges, banners, wizard, timeline, voice and QR surfaces read `RelayRefresh.Green/Amber/Danger` and palette accents; terminal + webview host on brand ink-dark.
-- README: repositioned copy, new banner, fork attribution to ostrolucky/hermes-relay, no-affiliation note, Play badge dropped.
-- Versioning reset: fork releases renumbered to 0.x; versionCode stays monotonic.
+- Server plugin + dashboard bundle + docs: user-visible branding now "Hermes Agent Assistant"; fork attribution to ostrolucky/hermes-relay kept; no-affiliation note kept.
+- README: CLI bullet, section banner and badge marked deprecated with the Hermes Desktop supersession reason; binary name `hermes-relay` unchanged for compat.
+- Verified: plugin pytest 1712 passed / 4 skipped (2 pre-existing environmental failures), dashboard + desktop npm suites green; no Kotlin surface changes in this release.
 
 ## Install / Verify
 
-- App version: **0.7.0** (versionCode **67**).
+- App version: **0.8.0** (versionCode **68**).
 - Requires a Hermes gateway v1.1.2+ (session-authority aware). Legacy gateways keep the pre-authority frame behavior.
 - Signed with the stable release keystore since 0.4.0 — no uninstall needed to update from a stable-key build.

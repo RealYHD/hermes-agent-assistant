@@ -16,7 +16,7 @@ export default function ActivityHub({ autoRefresh }) {
     <Tabs defaultValue="bridge" className="hr-activity-tabs">
       {(view, setView) => (
         <>
-          <TabsList className="hr-activity-tablist" aria-label="Hermes-Relay activity views">
+          <TabsList className="hr-activity-tablist" aria-label="Hermes Agent Assistant activity views">
             {VIEWS.map((item) => (
               <TabsTrigger
                 key={item.key}

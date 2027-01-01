@@ -1,7 +1,7 @@
 {
   "name": "hermes-relay",
-  "label": "Hermes-Relay",
-  "description": "Paired devices, Bridge activity, media tokens, and remote access for Hermes-Relay",
+  "label": "Hermes Agent Assistant",
+  "description": "Paired devices, Bridge activity, media tokens, and remote access for Hermes Agent Assistant (a fork of ostrolucky/hermes-relay)",
   "icon": "Activity",
   "version": "1.14.2",
   "tab": {

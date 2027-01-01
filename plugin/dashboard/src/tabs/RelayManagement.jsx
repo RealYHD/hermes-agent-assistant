@@ -267,7 +267,7 @@ function AgentContextCard({ data, saving, onToggle }) {
       <CardHeader>
         <CardTitle>Agent context</CardTitle>
         <CardDescription>
-          On by default for Hermes-Relay installs — injects an instruction into the agent's system
+          On by default for Hermes Agent Assistant installs — injects an instruction into the agent's system
           prompt (server-side) so it can mark sensitive media. Turn off to opt out; removable
           by uninstalling the relay plugin.
         </CardDescription>
@@ -276,7 +276,7 @@ function AgentContextCard({ data, saving, onToggle }) {
         <ToggleRow
           id="relay-agent-context-enabled"
           title="Enable Agent context injection"
-          description="Master toggle for Hermes-Relay-owned server-side prompt blocks."
+          description="Master toggle for Hermes Agent Assistant-owned server-side prompt blocks."
           checked={masterEnabled}
           disabled={saving === AGENT_CONTEXT_MASTER_KEY}
           onChange={(value) => onToggle(AGENT_CONTEXT_MASTER_KEY, value)}
@@ -610,7 +610,7 @@ function RecentActivity({ rows, error, onOpenActivity }) {
       <CardHeader className="flex flex-row items-center justify-between space-y-0">
         <div>
           <CardTitle>Recent Bridge activity</CardTitle>
-          <CardDescription>Latest commands routed through Hermes-Relay.</CardDescription>
+          <CardDescription>Latest commands routed through Hermes Agent Assistant.</CardDescription>
         </div>
         <Button size="sm" variant="ghost" onClick={onOpenActivity}>View all</Button>
       </CardHeader>
@@ -738,7 +738,7 @@ export function RelayOverview({ autoRefresh, onConnectMobile, onNavigate }) {
               </Badge>
             </div>
             <CardDescription>
-              Hermes-Relay service health and installed plugin version.
+              Hermes Agent Assistant service health and installed plugin version.
             </CardDescription>
           </div>
           <Button size="sm" variant="outline" onClick={() => loadUpdate(true)}>
@@ -764,7 +764,7 @@ export function RelayOverview({ autoRefresh, onConnectMobile, onNavigate }) {
         <StatCard
           label="Paired devices"
           value={overview ? (ov.paired_device_count ?? ov.session_count ?? sessions.length) : "—"}
-          hint={sessionsError || "Hermes-Relay sessions"}
+          hint={sessionsError || "Hermes Agent Assistant sessions"}
         />
         <StatCard
           label="Remote access"
@@ -782,7 +782,7 @@ export function RelayOverview({ autoRefresh, onConnectMobile, onNavigate }) {
         <Card>
           <CardHeader>
             <CardTitle>Quick actions</CardTitle>
-            <CardDescription>Connect the standard Dashboard first, then add Hermes-Relay capabilities.</CardDescription>
+            <CardDescription>Connect the standard Dashboard first, then add Hermes Agent Assistant capabilities.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             <Button className="w-full" onClick={() => setPairOpen(true)}>Pair new device</Button>
@@ -883,7 +883,7 @@ export default function RelayDevices({ autoRefresh, onConnectMobile }) {
         </Card>
         <Card>
           <CardHeader>
-            <CardTitle>Pair with Hermes-Relay</CardTitle>
+            <CardTitle>Pair with Hermes Agent Assistant</CardTitle>
             <CardDescription>Add Terminal, Bridge, media, remote-access, and extended voice grants.</CardDescription>
           </CardHeader>
           <CardContent>
@@ -896,14 +896,14 @@ export default function RelayDevices({ autoRefresh, onConnectMobile }) {
         <CardHeader className="flex flex-row items-center justify-between space-y-0">
           <div>
             <CardTitle>Paired devices</CardTitle>
-            <CardDescription>Clients currently authorized against Hermes-Relay.</CardDescription>
+            <CardDescription>Clients currently authorized against Hermes Agent Assistant.</CardDescription>
           </div>
           {!autoRefresh ? <Button size="sm" variant="outline" onClick={load}>Refresh</Button> : null}
         </CardHeader>
         <CardContent>
           {hasSupervisedSession ? (
             <div className="mb-3 rounded-md border border-border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
-              Supervised Mode is reported and enforced by Hermes-Relay Android, not by the plugin service.
+              Supervised Mode is reported and enforced by Hermes Agent Assistant Android, not by the plugin service.
             </div>
           ) : null}
           {error && sessions.length === 0 ? (
@@ -915,8 +915,8 @@ export default function RelayDevices({ autoRefresh, onConnectMobile }) {
             <div className="text-sm text-muted-foreground">Loading paired devices…</div>
           ) : sessions.length === 0 ? (
             <div className="hr-empty-state">
-              <div className="font-medium">No Hermes-Relay devices paired</div>
-              <div className="text-sm text-muted-foreground">Pair a device to enable Hermes-Relay capabilities.</div>
+              <div className="font-medium">No Hermes Agent Assistant devices paired</div>
+              <div className="text-sm text-muted-foreground">Pair a device to enable Hermes Agent Assistant capabilities.</div>
             </div>
           ) : (
             <div className="hr-device-list">
@@ -940,10 +940,10 @@ export default function RelayDevices({ autoRefresh, onConnectMobile }) {
 
       <ConfirmDialog
         open={!!pendingRevoke}
-        title="Revoke Hermes-Relay device"
+        title="Revoke Hermes Agent Assistant device"
         description={pendingRevoke
-          ? `${pendingRevoke.label} will lose Hermes-Relay access and must pair again.`
-          : "This device will lose Hermes-Relay access."}
+          ? `${pendingRevoke.label} will lose Hermes Agent Assistant access and must pair again.`
+          : "This device will lose Hermes Agent Assistant access."}
         confirmLabel="Revoke"
         destructive
         loading={!!revoking}
@@ -1011,7 +1011,7 @@ export function RelaySettings({ autoRefresh }) {
     try {
       await putEnvSetting(key, checked ? "1" : "0");
       await loadContext();
-      showToast("Hermes-Relay Agent Context updated", "success");
+      showToast("Hermes Agent Assistant Agent Context updated", "success");
     } catch (error) {
       showToast(`Agent Context update failed: ${errorMessage(error)}`, "error");
     } finally {
@@ -1028,7 +1028,7 @@ export function RelaySettings({ autoRefresh }) {
   return (
     <div className="hr-settings-layout">
       <Toast toast={toast} />
-      <aside className="hr-settings-nav" aria-label="Hermes-Relay settings sections">
+      <aside className="hr-settings-nav" aria-label="Hermes Agent Assistant settings sections">
         <div className="hr-settings-nav-label">Settings</div>
         {categories.map((item) => (
           <button
@@ -1060,7 +1060,7 @@ export function RelaySettings({ autoRefresh }) {
             <Card>
               <CardHeader>
                 <CardTitle>General</CardTitle>
-                <CardDescription>Phone Home Channel is not enabled for this Hermes-Relay installation.</CardDescription>
+                <CardDescription>Phone Home Channel is not enabled for this Hermes Agent Assistant installation.</CardDescription>
               </CardHeader>
             </Card>
           )
@@ -1087,7 +1087,7 @@ export function RelaySettings({ autoRefresh }) {
           updateInfo ? (
             <UpdateCheckCard info={updateInfo} onRefresh={loadUpdate} />
           ) : (
-            <div className="text-sm text-muted-foreground">Checking Hermes-Relay version…</div>
+            <div className="text-sm text-muted-foreground">Checking Hermes Agent Assistant version…</div>
           )
         ) : null}
       </div>

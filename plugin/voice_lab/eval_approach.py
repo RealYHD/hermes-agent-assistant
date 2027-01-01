@@ -203,11 +203,11 @@ def default_scenarios(*, tool_delay_ms: int) -> list[ApproachScenario]:
                 "answer can be spoken."
             ),
             text=(
-                "Say exactly: I checked Hermes Relay. The relay is connected "
+                "Say exactly: I checked Hermes Agent Assistant. The relay is connected "
                 "and ready to continue."
             ),
             expected_text=(
-                "I checked Hermes Relay. The relay is connected and ready to continue."
+                "I checked Hermes Agent Assistant. The relay is connected and ready to continue."
             ),
             expression=VoiceExpression(tone="clear", intensity=0.45),
             simulated_tool_delay_ms=tool_delay_ms,
@@ -218,7 +218,7 @@ def default_scenarios(*, tool_delay_ms: int) -> list[ApproachScenario]:
             label="Pronunciation",
             objective="Exercise provider handling of project and API terminology.",
             text=(
-                "Read these terms clearly: Hermes Relay, Grok, OpenAI Realtime, "
+                "Read these terms clearly: Hermes Agent Assistant, Grok, OpenAI Realtime, "
                 "ElevenLabs, Obsidian, MCP, WebSocket, QR pairing, API key, "
                 "SuperGrok, gpt-realtime-2."
             ),

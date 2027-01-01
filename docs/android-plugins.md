@@ -86,12 +86,12 @@ the matching mobile manifest.
 
 ## Live agent-created pages
 
-When the optional Hermes-Relay plugin is installed, the active Hermes agent can use
+When the optional Hermes Agent Assistant plugin is installed, the active Hermes agent can use
 the `relay_plugin_draft` tool to create or replace a generated declarative page. The
 tool accepts the same bounded schema as Android, stores JSON atomically below
 `HERMES_HOME/mobile-plugins`, and rejects every `action.request`. Generated previews
 therefore cannot reach Relay management APIs or acquire executable backend behavior.
-The contribution ID `git` is reserved for the Relay plugin's native Git workspace;
+The contribution ID `git` is reserved for the Hermes Agent Assistant plugin's native Git workspace;
 generated drafts cannot shadow or duplicate that route.
 
 Android presents that reserved contribution as a first-class native surface rather

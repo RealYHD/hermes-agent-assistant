@@ -1,4 +1,4 @@
-"""Channel handlers for the Hermes-Relay WSS server.
+"""Channel handlers for the Hermes Agent Assistant WSS server.
 
 Each handler owns the state and message routing for one channel:
 - ``chat``: proxy to Hermes WebAPI, session-scoped streaming

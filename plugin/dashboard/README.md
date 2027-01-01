@@ -1,4 +1,4 @@
-# Hermes-Relay Dashboard Plugin — Frontend
+# Hermes Agent Assistant Dashboard Plugin — Frontend
 
 React UI that runs inside the hermes-agent dashboard via the upstream Plugin
 SDK. It covers paired sessions, pairing QR generation, bridge activity, media
@@ -7,15 +7,15 @@ inspection, and remote-access setup. The build output (`dist/index.js`) is
 — operators never run the build.
 
 The **Connect mobile app** action on Overview and Devices is intentionally
-independent of the Hermes-Relay service. It renders a tokenless setup QR containing only
+independent of the Hermes Agent Assistant service. It renders a tokenless setup QR containing only
 `{"dashboard_url":"<canonical dashboard base>"}` so Android can add and verify the
-standard Dashboard/Gateway connection. Hermes-Relay pairing remains a separate,
+standard Dashboard/Gateway connection. Hermes Agent Assistant pairing remains a separate,
 explicit **Pair new device** flow.
 
 Pairing receipts show the advertised Dashboard and Relay surfaces. The dialog
 distinguishes Android Dashboard ingress from routes the current CLI+UI can use.
 Direct URL-and-code pairing and signed Secure Link invite import have separate
-instructions. Choose **Hermes-Relay CLI+UI** in the pairing dialog, then paste
+instructions. Choose **Hermes Agent Assistant CLI+UI** in the pairing dialog, then paste
 the copied invite in the management UI's **Pair host → Paste invite** form or
 use `hermes-relay pair --pair-qr`. This explicit client choice requests existing
 direct Relay compatibility candidates; it does not publish a listener. Older
@@ -117,7 +117,7 @@ where scan/read correctness requires them.
 
 All proxied by `plugin_api.py` under `/api/plugins/hermes-relay/`:
 
-- `GET /overview` — Hermes-Relay version, uptime, health, and compatibility counters
+- `GET /overview` — Hermes Agent Assistant version, uptime, health, and compatibility counters
 - `GET /sessions` — paired device list
 - `GET /bridge-activity?limit=N` — ring buffer of recent bridge commands
 - `GET /media?include_expired=true|false` — MediaRegistry snapshot
@@ -132,7 +132,7 @@ All proxied by `plugin_api.py` under `/api/plugins/hermes-relay/`:
 
 ## Pairing clients
 
-Choose **Hermes-Relay CLI+UI** when connecting another computer. The dialog
+Choose **Hermes Agent Assistant CLI+UI** when connecting another computer. The dialog
 shows its usable Relay routes, including protocols and ports, and a **Copy
 invite** action. Import the complete invite through **Pair host → Paste invite**
 in the local UI. The computer uses Relay pairing; it does not need a Hermes
@@ -162,7 +162,7 @@ both clipboard paths, the dialog exposes a selectable invite for manual copying.
 A representative set when showcasing the plugin:
 
 - Overview with service status, route summary, and recent Bridge activity
-- Devices with standard Dashboard setup and paired Hermes-Relay clients
+- Devices with standard Dashboard setup and paired Hermes Agent Assistant clients
 - Pairing dialog with Android QR or CLI+UI invite import and endpoint controls
 - Activity with Bridge command stream and Media tokens diagnostic view
 - Remote Access endpoint setup and probe results

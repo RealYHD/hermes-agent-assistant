@@ -1,4 +1,4 @@
-# Hermes-Relay Plugin Installed
+# Hermes Agent Assistant Plugin Installed
 
 Enable the plugin in Hermes, restart the Hermes process, then verify the install:
 
@@ -52,7 +52,7 @@ hermes relay compat remove
 ```
 
 Standard Android chat, Manage, and dashboard voice use vanilla upstream Hermes.
-The Relay plugin is additive: phone control, terminal, remote desktop tooling,
+The Hermes Agent Assistant plugin is additive: phone control, terminal, remote desktop tooling,
 dashboard Relay management, and optional compatibility diagnostics.
 
 Legacy installs may also have a `hermes_relay_bootstrap.pth` monkeypatch in the

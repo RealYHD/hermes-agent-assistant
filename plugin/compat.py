@@ -1,4 +1,4 @@
-"""Plugin-owned lifecycle for the legacy Hermes-Relay compatibility hook.
+"""Plugin-owned lifecycle for the legacy Hermes Agent Assistant compatibility hook.
 
 The hook (`hermes_relay_bootstrap.pth`) loads the plugin-owned bootstrap
 package at interpreter startup. The bootstrap now injects compatibility-only
@@ -181,7 +181,7 @@ def install_compat(
     if not package["importable"]:
         raise RuntimeError(
             "Cannot install compat hook because the plugin-owned bootstrap "
-            "package is not present. Reinstall the Hermes-Relay plugin, or "
+            "package is not present. Reinstall the Hermes Agent Assistant plugin, or "
             "skip compat on modern Hermes."
         )
 
@@ -238,7 +238,7 @@ def remove_compat(
         entry = _pth_entry(target, plugin_dir=plugin_dir)
         if not entry["references_bootstrap"] and not force:
             raise RuntimeError(
-                f"{target} does not look like a Hermes-Relay compat hook. "
+                f"{target} does not look like a Hermes Agent Assistant compat hook. "
                 "Re-run with --force to remove it anyway."
             )
         if not dry_run:
@@ -269,7 +269,7 @@ def render_compat_text(data: dict[str, Any]) -> str:
             return "Compat hook not found."
         return "\n".join(f"Compat hook {state}: {item['path']}" for item in removed)
 
-    lines = ["Hermes-Relay compat status", ""]
+    lines = ["Hermes Agent Assistant compat status", ""]
     package = data.get("package") or {}
     lines.append(f"Bootstrap package importable: {'yes' if package.get('importable') else 'no'}")
     if package.get("path"):
@@ -329,7 +329,7 @@ def compat_command(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="hermes-relay-compat",
-        description="Manage the optional legacy Hermes-Relay compatibility hook.",
+        description="Manage the optional legacy Hermes Agent Assistant compatibility hook.",
     )
     sub = parser.add_subparsers(dest="compat_cmd", required=True)
 

@@ -1,5 +1,5 @@
 """
-hermes-relay plugin — Android notifications tool.
+Hermes Agent Assistant plugin — Android notifications tool.
 
 Registers ``android_notifications_recent`` into the hermes-agent tool
 registry. The tool reads the bounded in-memory deque maintained by the
@@ -8,7 +8,7 @@ explicitly granted Android's notification-listener permission to the
 companion phone app.
 
 Permission model:
-  * Off by default. The user must explicitly enable Hermes-Relay in
+  * Off by default. The user must explicitly enable Hermes Agent Assistant in
     Android Settings → Notification access. This is the same opt-in
     Wear OS, Android Auto, and Tasker have used for over a decade.
   * The agent only sees what the phone has chosen to share — there is

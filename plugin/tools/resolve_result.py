@@ -127,7 +127,7 @@ def from_bridge_response(
     all "transient or configuration" — the LLM should retry or report,
     not surface a permission prompt to the user. PermissionDenied is the
     one error category that maps onto a deterministic UI affordance
-    (deep-link to Settings → Apps → Hermes Relay → Permissions), so it
+    (deep-link to Settings → Apps → Hermes Agent Assistant → Permissions), so it
     earns the dedicated dataclass.
     """
     code = _first_present(response, _CODE_KEYS)

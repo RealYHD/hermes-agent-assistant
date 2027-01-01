@@ -52,7 +52,7 @@ Top-level fields configure the optional direct-chat Hermes API server (port
 8642 by default) when it is enabled. New Dashboard-first payloads may omit
 them and advertise independently optional Dashboard, Relay, and API surfaces
 inside ``endpoints``.
-The optional ``relay`` block configures the Hermes-Relay WSS connection
+The optional ``relay`` block configures the Hermes Agent Assistant WSS connection
 used by the terminal and bridge channels. The normal CLI flow obtains the
 fully signed invite from the local Relay via ``POST /pairing/mint`` so
 server-owned Secure Link and Reach candidates are included. Older Relays may
@@ -631,7 +631,7 @@ def build_pairing_qr_payload(
 
 
 def build_pairing_invite_url(payload: str) -> str:
-    """Wrap a QR payload in a paste-friendly Hermes Relay invite URL.
+    """Wrap a QR payload in a paste-friendly Hermes Agent Assistant invite URL.
 
     The QR remains compact JSON for Android scanner compatibility. The URL is
     for terminals, dashboard copy buttons, and desktop paste flows where a
@@ -1699,7 +1699,7 @@ def render_text_block(
 
     lines: list[Optional[str]] = [
         "",
-        "  Hermes-Relay Pairing",
+        "  Hermes Agent Assistant Pairing",
         "  " + "-" * 40,
         "",
         f"  Dashboard: {dashboard_url}" if dashboard_url else None,
@@ -1745,7 +1745,7 @@ def render_text_block(
             "  Copy/paste pairing invite",
             "  " + "-" * 40,
             f"  URL  : {invite_url}",
-            "  Use  : Scan in Hermes-Relay Android.",
+            "  Use  : Scan in Hermes Agent Assistant Android.",
             "         CLI+UI: use a compatible direct or Secure Link route.",
             "         CLI: hermes-relay pair --pair-qr '<URL>'",
         ])
@@ -1986,7 +1986,7 @@ def register_code_command(args) -> int:
     # ── Success — tell the operator exactly what to do next ──────────────
     ttl_label = format_duration_label(ttl_seconds)
     print()
-    print("  Hermes-Relay manual pairing")
+    print("  Hermes Agent Assistant manual pairing")
     print("  " + "-" * 40)
     print(f"  Code         : {code}")
     print(f"  Host-only pairing API: http://127.0.0.1:{relay_port}")
@@ -2009,7 +2009,7 @@ def register_code_command(args) -> int:
     except (OSError, ValueError):
         print("  Could not read connection addresses. Run hermes pair on this host.")
     print()
-    print("  In the Hermes-Relay app:")
+    print("  In the Hermes Agent Assistant app:")
     print("    1. Open Settings -> Connection -> Manual pairing code (fallback).")
     print(f"    2. Confirm the displayed code matches: {code}")
     print("    3. Tap Connect.")
@@ -2265,7 +2265,7 @@ def pair_command(args) -> None:
         png_path = render_qr_png(payload)
         if png_path:
             print(f"  PNG: {png_path}")
-        print("  Scan with the Hermes-Relay Android app.")
+        print("  Scan with the Hermes Agent Assistant Android app.")
 
     if (api_enabled and key) or relay_block is not None:
         print(

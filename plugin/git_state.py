@@ -1,4 +1,4 @@
-"""Read-only Git state surface for the Hermes-Relay plugin.
+"""Read-only Git state surface for the Hermes Agent Assistant plugin.
 
 Discovers repositories under a configurable base path (default ``~/projects``)
 and exposes working-tree status, branches, per-file diffs, and tracked-file

@@ -8,7 +8,7 @@ install path.
 Goal: Audit and clean Hermes-Relay legacy install artifacts while preserving the
 standard upstream Hermes path. Standard Android chat, Manage, and dashboard voice
 must continue to work against unmodified hermes-agent. Relay power features
-should remain available only through the Hermes-Relay plugin if the operator
+should remain available only through the Hermes Agent Assistant plugin if the operator
 wants them.
 
 Repository or host context:

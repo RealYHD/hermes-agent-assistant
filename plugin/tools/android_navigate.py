@@ -1,5 +1,5 @@
 """
-hermes-relay plugin — ``android_navigate`` vision-driven navigation tool.
+Hermes Agent Assistant plugin — ``android_navigate`` vision-driven navigation tool.
 
 Loop:
     1. screenshot the phone via the Android bridge relay

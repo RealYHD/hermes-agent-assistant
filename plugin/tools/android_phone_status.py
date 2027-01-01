@@ -1,9 +1,9 @@
 """
-hermes-relay plugin — Android phone status tool.
+Hermes Agent Assistant plugin — Android phone status tool.
 
 Registers ``android_phone_status`` into the hermes-agent tool registry.
 The tool reads the live phone state the relay maintains about the
-connected Hermes-Relay Android app — battery, screen, current
+connected Hermes Agent Assistant Android app — battery, screen, current
 foreground app, which bridge permissions have been granted, and what
 safety rails are currently configured.
 
@@ -43,7 +43,7 @@ def _timeout() -> float:
 
 
 def android_phone_status() -> str:
-    """Return the current state of the paired Hermes-Relay phone.
+    """Return the current state of the paired Hermes Agent Assistant phone.
 
     Returns a JSON envelope:
 
@@ -149,7 +149,7 @@ _SCHEMAS = {
     "android_phone_status": {
         "name": "android_phone_status",
         "description": (
-            "Get the current state of the user's paired Hermes-Relay "
+            "Get the current state of the user's paired Hermes Agent Assistant "
             "Android phone. Returns whether the phone is connected, "
             "how recently it was seen, device info (name, battery, "
             "screen on/off, foreground app, flavor), which bridge "

@@ -210,7 +210,7 @@ Or use a reverse proxy (nginx/Caddy) to terminate TLS in front of the relay. Ful
 
 ### Hermes Secure Link
 
-Hermes Secure Link is the Relay plugin's optional pinned-TLS ingress. One exact
+Hermes Secure Link is the Hermes Agent Assistant plugin's optional pinned-TLS ingress. One exact
 origin exposes only `/relay`, `/api`, and `/dashboard`; Relay sessions, API
 bearers, and Dashboard cookies/native bearers remain independently authenticated.
 The pairing QR establishes the endpoint authority and SPKI pin before the first

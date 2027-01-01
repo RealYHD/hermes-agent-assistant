@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Android 0.8.0] - 2027-01-01
+
+### Changed
+
+- Server-side plugin rebranded to Hermes Agent Assistant (user-visible strings + docs; wire-compat identifiers byte-identical); Hermes-Relay CLI marked deprecated in favor of official Hermes Desktop computer use.
+
 ## [Android 0.7.0] - 2027-01-01
 
 ### Changed

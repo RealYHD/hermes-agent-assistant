@@ -314,7 +314,7 @@ def _interface_system_message(context: dict[str, Any] | None) -> str | None:
     )
 
     lines = [
-        "Hermes Relay interface context for this turn:",
+        "Hermes Agent Assistant interface context for this turn:",
         f"- Active voice engine: {engine_label} ({engine}).",
         f"- Active provider path: provider={provider}, model={model}, voice={voice}, profile={profile}.",
         stable_line,

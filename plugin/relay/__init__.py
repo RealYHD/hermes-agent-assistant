@@ -1,4 +1,4 @@
-"""Hermes-Relay server — unified WSS server embedded in the hermes-android plugin.
+"""Hermes Agent Assistant server — unified WSS server embedded in the hermes-android plugin.
 
 Exposes the chat, terminal, and bridge channels over a single WebSocket on
 port 8767 (default). Replaces the standalone ``relay_server/`` package; the
