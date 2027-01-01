@@ -1,15 +1,15 @@
 <p align="center">
-  <img src="assets/readme-hero-v2.jpg" alt="Hermes-Relay — Your Hermes agent. Wherever you are. Android, Voice, Desktop." width="1000">
+  <img src="assets/readme-hero-v3.png" alt="Hermes Agent Assistant — the phone side of your Hermes agent: your agent's hands on Android." width="1000">
 </p>
 
 <p align="center">
-  <strong>Runs on your machine. Lives on your devices.</strong><br>
-  A native Android companion for your <a href="https://github.com/NousResearch/hermes-agent">Hermes agent</a> — streaming chat, hands-free voice,
-  and full agent management. Plus a single-binary CLI that gives the agent hands on any machine you pair.
+  <strong>The phone side of your Hermes agent.</strong><br>
+  A native Android assistant app your <a href="https://github.com/NousResearch/hermes-agent">Hermes agent</a> can control —
+  streaming chat, hands-free voice, and screen-level actions the agent drives on your behalf.
 </p>
 
 <p align="center">
-  <a href="https://play.google.com/store/apps/details?id=com.axiomlabs.hermesrelay"><img src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" alt="Get it on Google Play" height="56"></a>
+  <em>Fork of <a href="https://github.com/ostrolucky/hermes-relay">ostrolucky/hermes-relay</a> — maintained sideload-only under <a href="https://github.com/RealYHD/hermes-agent-assistant">RealYHD</a>.</em>
 </p>
 
 <p align="center">
@@ -39,9 +39,9 @@
 
 ## What it is
 
-Hermes-Relay puts your [Hermes agent](https://github.com/NousResearch/hermes-agent) on the devices you actually carry. The brain stays on your own machine — Hermes-Relay is how you reach it.
+This fork makes the Android app **the phone side of your Hermes agent**: an assistant app on the device you carry that the agent itself can operate. The brain stays on your own machine — the app is where the agent's hands land when the job is on a phone.
 
-- **📱 Android app** — streaming chat, hands-free voice, native plugin pages, and the full Hermes dashboard (models, keys, skills, profiles), rebuilt native. Add a floating Petdex companion or optionally make Hermes your Android assistant; sideload builds can also let the agent read and act on your screen.
+- **📱 Android app** — streaming chat, hands-free voice, native plugin pages, and the full Hermes dashboard (models, keys, skills, profiles), rebuilt native. With device control enabled, your agent reads the screen and acts on the phone for you; every action stays consent-gated and approval-tracked.
 - **⌨️ Hermes-Relay CLI** *(beta)* — a single binary that gives the agent **hands on any machine you pair**: files, terminal, search, screenshots — consent-gated.
 
 A vanilla [hermes-agent](https://github.com/NousResearch/hermes-agent) install is enough for the upstream standard path: chat, management, voice, inbound files, Petdex, and ordinary installed-plugin pages. The Hermes-Relay plugin is optional for that base but encouraged for the complete current experience: Terminal/TUI, notifications, desktop tools, enhanced voice, Relay sessions, page drafts, optional Device Control, and media compatibility or metadata. Hermes-Relay prefers compatible upstream surfaces as they become available instead of keeping duplicate extension paths. **Connect Hermes first, then grant Hermes-Relay separately; the same one-time invite contract pairs Android or the Desktop CLI.**
