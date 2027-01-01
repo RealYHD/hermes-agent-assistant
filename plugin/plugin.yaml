@@ -3,7 +3,7 @@ name: hermes-relay
 manifest_version: 1
 api_version: 1
 version: 1.14.2
-description: "Hermes-Relay plugin for QR pairing, relay sessions, dashboard management, remote desktop/phone tooling, and optional legacy compatibility diagnostics. Standard chat, Manage, and dashboard voice remain vanilla upstream Hermes surfaces."
+description: "Hermes Agent Assistant plugin for QR pairing, relay sessions, dashboard management, remote desktop/phone tooling, and optional legacy compatibility diagnostics — a sideload-only fork of ostrolucky/hermes-relay. Standard chat, Manage, and dashboard voice remain vanilla upstream Hermes surfaces."
 author: Axiom Labs
 license: MIT
 homepage: https://github.com/Codename-11/hermes-relay

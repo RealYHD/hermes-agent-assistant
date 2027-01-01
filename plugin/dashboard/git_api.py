@@ -1,4 +1,4 @@
-"""Read and write Git state endpoints for the Hermes-Relay dashboard plugin.
+"""Read and write Git state endpoints for the Hermes Agent Assistant dashboard plugin.
 
 Mounted by hermes-agent at ``/api/plugins/hermes-relay/git/*``. These routes
 power both the dashboard tab and the Android mobile page.

@@ -1,6 +1,6 @@
-"""Phone platform adapter (Hermes-Relay plugin).
+"""Phone platform adapter (Hermes Agent Assistant plugin).
 
-Makes the paired Hermes-Relay phone a first-class Hermes *platform* — a
+Makes the paired Hermes Agent Assistant phone a first-class Hermes *platform* — a
 peer of Discord / Telegram / ntfy that the agent can **proactively push
 to** via ``send_message(target="phone", ...)``, cron ``deliver=phone``,
 and channel-directory presence.
@@ -298,7 +298,7 @@ def _normalize_reply(
 
 
 class PhoneAdapter(BasePlatformAdapter):  # type: ignore[misc,valid-type]
-    """Two-way platform adapter for the paired Hermes-Relay phone.
+    """Two-way platform adapter for the paired Hermes Agent Assistant phone.
 
     The four abstract methods of :class:`BasePlatformAdapter` are
     implemented; everything else uses the base defaults. ``send()`` forwards
@@ -739,7 +739,7 @@ def register_phone_platform(ctx) -> None:
         "required_env": ["PHONE_ENABLED"],
         "install_hint": (
             "Set PHONE_ENABLED=1 in ~/.hermes/.env, run the relay, and pair "
-            "the Hermes-Relay app with 'Let Hermes message me' enabled."
+            "the Hermes Agent Assistant app with 'Let Hermes message me' enabled."
         ),
         "env_enablement_fn": _env_enablement,
         # Cron home-channel delivery — `deliver=phone` routes to
@@ -758,7 +758,7 @@ def register_phone_platform(ctx) -> None:
         "pii_safe": True,
         "allow_update_command": True,
         "platform_hint": (
-            "You are messaging the user's paired phone via Hermes-Relay. This "
+            "You are messaging the user's paired phone via Hermes Agent Assistant. This "
             "is a proactive push channel — the user may not be looking at the "
             "screen. Keep messages concise and high-signal; lead with what "
             "matters. Plain text and light markdown render fine."

@@ -76,7 +76,7 @@ export default function MobileConnectDialog({ open, onClose }) {
               Connect mobile app
             </h2>
             <p id="hr-mobile-connect-description" className="text-sm text-muted-foreground mt-1">
-              Scan with Hermes-Relay Android to add this Dashboard.
+              Scan with Hermes Agent Assistant Android to add this Dashboard.
             </p>
           </div>
           <Button
@@ -122,9 +122,9 @@ export default function MobileConnectDialog({ open, onClose }) {
                   Chat, Manage, sessions, and standard voice.
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  This QR does not pair Hermes-Relay or enable Terminal, Bridge, device tools, or
-                  Hermes-Relay sessions. Use <strong>Pair new device</strong> separately when a
-                  reachable Hermes-Relay service is available.
+                  This QR does not pair Hermes Agent Assistant or enable Terminal, Bridge, device tools, or
+                  Hermes Agent Assistant sessions. Use <strong>Pair new device</strong> separately when a
+                  reachable Hermes Agent Assistant service is available.
                 </p>
               </div>
 

@@ -68,7 +68,7 @@ relay, dashboard, Android app, desktop app, bootstrap package, or user docs.
 
 ## Native Install Support Rules
 
-- A vanilla Hermes install plus the Hermes-Relay plugin should be able to use
+- A vanilla Hermes install plus the Hermes Agent Assistant plugin should be able to use
   standard chat/model/health API paths without a fork-only requirement.
 - Enhanced management features may require the bootstrap compatibility package only
   for surfaces that still lack upstream equivalents. Sessions and read-only skill

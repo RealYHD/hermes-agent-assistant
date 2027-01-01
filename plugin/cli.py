@@ -165,7 +165,7 @@ def register_relay_cli(subparser) -> None:
 
     start = sub.add_parser(
         "start",
-        help="Run the Hermes-Relay WSS server (chat + terminal + bridge)",
+        help="Run the Hermes Agent Assistant WSS server (chat + terminal + bridge)",
     )
     start.add_argument("--host", metavar="HOST", help="Bind address (default: 0.0.0.0)")
     start.add_argument("--port", type=int, help="Listen port (default: 8767)")
@@ -284,17 +284,17 @@ def register_relay_cli(subparser) -> None:
     # user doesn't hand-edit N configs. Pairing is unaffected (one relay).
     profiles = sub.add_parser(
         "profiles",
-        help="List or manage which profiles enable the hermes-relay plugin",
+        help="List or manage which profiles enable the Hermes Agent Assistant plugin",
     )
     profiles_sub = profiles.add_subparsers(dest="profiles_cmd")
     profiles.set_defaults(func=relay_profiles_command)
 
-    prof_list = profiles_sub.add_parser("list", help="Show hermes-relay enablement per profile")
+    prof_list = profiles_sub.add_parser("list", help="Show Hermes Agent Assistant enablement per profile")
     prof_list.add_argument("--json", action="store_true", help="Emit JSON")
     prof_list.set_defaults(func=relay_profiles_command)
 
     prof_enable = profiles_sub.add_parser(
-        "enable", help="Enable hermes-relay in profile configs (default: all profiles)"
+        "enable", help="Enable Hermes Agent Assistant in profile configs (default: all profiles)"
     )
     prof_enable.add_argument("names", nargs="*", help="Profile names to enable (default: all)")
     prof_enable.add_argument(
@@ -309,7 +309,7 @@ def register_relay_cli(subparser) -> None:
     # ── update-check ──────────────────────────────────────────────────────
     update = sub.add_parser(
         "update-check",
-        help="Check whether a newer hermes-relay plugin release is available",
+        help="Check whether a newer Hermes Agent Assistant plugin release is available",
     )
     update.add_argument("--json", action="store_true", help="Emit JSON")
     update.add_argument("--timeout", type=float, default=4.0, help="GitHub fetch timeout (s)")
@@ -382,7 +382,7 @@ def relay_compat_command(args) -> None:
 
 
 def relay_profiles_command(args) -> None:
-    """List or bulk-enable per-profile hermes-relay enablement."""
+    """List or bulk-enable per-profile Hermes Agent Assistant enablement."""
     from . import profiles as profmod
 
     configs = profmod.discover_profile_configs()
@@ -420,7 +420,7 @@ def relay_profiles_command(args) -> None:
             else:
                 print(f"  already enabled in {r['profile']}")
         if not any_changed:
-            print("hermes-relay is already enabled everywhere — nothing to do.")
+            print("Hermes Agent Assistant is already enabled everywhere — nothing to do.")
         elif not dry:
             print(
                 "\nRestart the affected gateway(s) to load it:  "
@@ -436,7 +436,7 @@ def relay_profiles_command(args) -> None:
             indent=2,
         ))
         return
-    print("hermes-relay enablement by profile:\n")
+    print("Hermes Agent Assistant enablement by profile:\n")
     width = max(len(l) for l, _, _ in states)
     for label, _path, state in states:
         mark = {"enabled": "✓", "disabled": "✗", "absent": "·"}.get(state, "?")
@@ -446,7 +446,7 @@ def relay_profiles_command(args) -> None:
 
 
 def relay_update_check_command(args) -> None:
-    """Report whether a newer hermes-relay plugin release is available."""
+    """Report whether a newer Hermes Agent Assistant plugin release is available."""
     from . import update_check
 
     result = update_check.check(timeout=getattr(args, "timeout", 4.0))
@@ -455,7 +455,7 @@ def relay_update_check_command(args) -> None:
         return
     cur = result.get("current")
     if result.get("error"):
-        print(f"hermes-relay {cur} — could not check for updates ({result['error']})")
+        print(f"Hermes Agent Assistant {cur} — could not check for updates ({result['error']})")
         return
     latest = result.get("latest")
     if result.get("update_available"):
@@ -463,7 +463,7 @@ def relay_update_check_command(args) -> None:
         print(f"  Run:  {result.get('update_command')}")
     else:
         suffix = f" (latest: {latest})" if latest else ""
-        print(f"hermes-relay {cur} is up to date{suffix}.")
+        print(f"Hermes Agent Assistant {cur} is up to date{suffix}.")
 
 
 def relay_start_command(args) -> None:
@@ -519,7 +519,7 @@ def relay_start_command(args) -> None:
 
     scheme = "wss" if ssl_ctx else "ws"
     logging.info(
-        "Starting Hermes-Relay v%s on %s://%s:%d",
+        "Starting Hermes Agent Assistant v%s on %s://%s:%d",
         __version__,
         scheme,
         config.host,
@@ -582,7 +582,7 @@ def _relay_security_request(
         raise RuntimeError(f"Relay returned HTTP {exc.code}: {detail}") from exc
     except (urllib.error.URLError, OSError) as exc:
         raise RuntimeError(
-            f"Could not reach relay at {url}. Is Hermes-Relay running?"
+            f"Could not reach relay at {url}. Is Hermes Agent Assistant running?"
         ) from exc
 
     try:
@@ -650,7 +650,7 @@ def main(argv: list[str] | None = None) -> None:
 
     if args_list and args_list[0] == "relay":
         sub = parser.add_subparsers(dest="command", required=True)
-        relay = sub.add_parser("relay", help="Manage the Hermes-Relay server")
+        relay = sub.add_parser("relay", help="Manage the Hermes Agent Assistant server")
         register_relay_cli(relay)
     else:
         register_relay_cli(parser)

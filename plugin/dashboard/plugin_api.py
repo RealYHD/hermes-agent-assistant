@@ -1,4 +1,4 @@
-"""FastAPI proxy router for the Hermes-Relay dashboard plugin.
+"""FastAPI proxy router for the Hermes Agent Assistant dashboard plugin.
 
 Loopback-only; mounted by hermes-agent at ``/api/plugins/hermes-relay/*``.
 
@@ -752,7 +752,7 @@ _UPDATE_CACHE_TTL: float = 3600.0
 
 @router.get("/update-check")
 async def get_update_check(refresh: Optional[bool] = Query(default=False)) -> dict[str, Any]:
-    """Report whether a newer hermes-relay plugin release is available.
+    """Report whether a newer Hermes Agent Assistant plugin release is available.
 
     Compares the installed ``plugin.relay.__version__`` against the latest
     ``server-v*`` GitHub release (with historical ``plugin-v*`` fallback). The GitHub fetch is cached for an hour

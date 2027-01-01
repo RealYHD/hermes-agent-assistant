@@ -1,4 +1,4 @@
-"""Hermes-Relay plugin diagnostics.
+"""Hermes Agent Assistant plugin diagnostics.
 
 The doctor command is intentionally local and read-only. It gives operators and
 agents one stable surface for checking which parts of the Relay install are
@@ -700,7 +700,7 @@ def render_doctor_text(report: dict[str, Any]) -> str:
     layout = plugin.get("layout", {})
 
     lines = [
-        "Hermes-Relay doctor",
+        "Hermes Agent Assistant doctor",
         "",
         f"Plugin: {plugin.get('name', PLUGIN_NAME)} {plugin.get('version', '')}".rstrip(),
         f"Path: {layout.get('plugin_dir', '')}",
@@ -766,7 +766,7 @@ def doctor_command(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="hermes relay doctor",
-        description="Inspect Hermes-Relay plugin, standard Hermes, relay, and legacy bootstrap state.",
+        description="Inspect Hermes Agent Assistant plugin, standard Hermes, relay, and legacy bootstrap state.",
     )
     parser.add_argument("--json", action="store_true", help="Emit JSON")
     parser.add_argument("--strict", action="store_true", help="Exit non-zero on warnings")

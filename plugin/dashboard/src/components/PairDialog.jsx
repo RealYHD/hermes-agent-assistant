@@ -328,7 +328,7 @@ export default function PairDialog({ open, onClose }) {
         <DialogHeader>
           <div className="flex flex-wrap items-center gap-2">
             <DialogTitle>Pair new device</DialogTitle>
-            <Badge variant="outline" className="text-xs">Hermes-Relay Plugin</Badge>
+            <Badge variant="outline" className="text-xs">Hermes Agent Assistant Plugin</Badge>
           </div>
           <DialogDescription>
             Scan with Android or copy a CLI+UI invite for another computer.
@@ -336,12 +336,12 @@ export default function PairDialog({ open, onClose }) {
         </DialogHeader>
 
         <div className="hr-pair-body">
-          <section className="hr-pair-qr-column" aria-label="Hermes-Relay pairing code">
+          <section className="hr-pair-qr-column" aria-label="Hermes Agent Assistant pairing code">
             <div className="hr-pair-panel">
               <Label htmlFor="pair-client">Pairing client</Label>
               <select id="pair-client" className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm" value={settings.client} onChange={(event) => updateSetting({ client: event.target.value })}>
-                <option value="android">Hermes-Relay Android</option>
-                <option value="desktop">Hermes-Relay CLI+UI</option>
+                <option value="android">Hermes Agent Assistant Android</option>
+                <option value="desktop">Hermes Agent Assistant CLI+UI</option>
               </select>
             </div>
             {blockForProxyConsent ? (
@@ -349,7 +349,7 @@ export default function PairDialog({ open, onClose }) {
                 <div className="font-medium">Proxy-fronted host detected</div>
                 <p className="text-xs">
                   <span className="font-mono">{settings.host}</span> appears to require browser
-                  authentication that Hermes-Relay Android cannot present to the API route.
+                  authentication that Hermes Agent Assistant Android cannot present to the API route.
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" onClick={confirmProxyAndMint}>Mint anyway</Button>
@@ -404,7 +404,7 @@ export default function PairDialog({ open, onClose }) {
                       </div>
                     ) : null}
                     <div className="hr-qr-frame hr-pairing-qr" hidden={qrState.status === "error"}>
-                      <canvas ref={canvasRef} className="block" aria-label="Hermes-Relay pairing QR code" />
+                      <canvas ref={canvasRef} className="block" aria-label="Hermes Agent Assistant pairing QR code" />
                     </div>
                   </>
                 )}
@@ -445,7 +445,7 @@ export default function PairDialog({ open, onClose }) {
                 ))}
               </div>
               <p className="text-xs text-muted-foreground">
-                Extends an existing Hermes Dashboard connection with Hermes-Relay capabilities.
+                Extends an existing Hermes Dashboard connection with Hermes Agent Assistant capabilities.
               </p>
             </div>}
 
@@ -575,7 +575,7 @@ export default function PairDialog({ open, onClose }) {
                   </div>
                   {proxyWarning ? (
                     <div className="rounded-md border border-amber-500/50 bg-amber-500/10 p-2 text-xs">
-                      This host appears proxy-fronted and may reject API requests from Hermes-Relay Android.
+                      This host appears proxy-fronted and may reject API requests from Hermes Agent Assistant Android.
                     </div>
                   ) : null}
                   <div className="flex flex-wrap gap-2">

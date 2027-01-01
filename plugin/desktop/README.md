@@ -1,4 +1,4 @@
-# Hermes-Relay plugin for official Hermes Desktop
+# Hermes Agent Assistant plugin for official Hermes Desktop
 
 This is the Desktop half of the unified `hermes-relay` plugin package. Official
 Hermes Desktop discovers it at `plugins/hermes-relay/desktop/plugin.js`, beside
@@ -6,7 +6,7 @@ the existing Python and web Dashboard halves.
 
 The plugin is opt-in and never opens itself. Enabling or loading it only adds
 three labeled native entry points: **Relay** in the sidebar and status bar, and
-**Hermes Relay: Open** in the command palette. One of those explicit actions
+**Hermes Agent Assistant: Open** in the command palette. One of those explicit actions
 registers, restores, and focuses the management pane. The pane uses the host's
 native tab close and drag/dock affordances.
 

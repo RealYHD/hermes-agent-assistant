@@ -1,4 +1,4 @@
-"""Lifecycle hooks for the hermes-relay plugin.
+"""Lifecycle hooks for the Hermes Agent Assistant plugin.
 
 Registered via ``ctx.register_hook(...)``. Session-start performs a single
 fast, fully-guarded loopback health probe. Turn-boundary hooks also persist the

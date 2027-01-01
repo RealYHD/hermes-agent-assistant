@@ -1,5 +1,5 @@
 """
-hermes-relay plugin — registers ``desktop_*`` tools into the hermes-agent registry.
+Hermes Agent Assistant plugin — registers ``desktop_*`` tools into the hermes-agent registry.
 
 Tools registered (Phase B + remote-PC ergonomics, alpha.7):
 

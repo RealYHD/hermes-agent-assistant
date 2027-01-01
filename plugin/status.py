@@ -1,4 +1,4 @@
-"""Hermes-Relay phone status CLI — pretty-prints ``GET /bridge/status``.
+"""Hermes Agent Assistant phone status CLI — pretty-prints ``GET /bridge/status``.
 
 The symmetric counterpart to ``plugin.pair``: that tool writes phone
 configuration, this tool reads phone state. Consumes the relay's
@@ -161,7 +161,7 @@ def render_status_block(data: dict, palette: _Palette) -> str:
     """Render the full /bridge/status envelope as a pretty text block."""
     lines: list[str] = []
     lines.append("")
-    lines.append("  " + palette.label("Hermes-Relay phone status"))
+    lines.append("  " + palette.label("Hermes Agent Assistant phone status"))
     lines.append("  " + "─" * 25)
     lines.append("")
 
@@ -338,7 +338,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         prog="hermes-status",
         description=(
-            "Print the current state of the paired Hermes-Relay Android "
+            "Print the current state of the paired Hermes Agent Assistant Android "
             "phone — connection, device info, bridge permissions, safety "
             "rails. Reads from the relay's /bridge/status loopback endpoint."
         ),

@@ -419,7 +419,7 @@ function PublicUrlCard({ initialUrl, onSaved }) {
           ) : null}
         </div>
         <CardDescription>
-          HTTPS origin for the Dashboard, Gateway, and same-origin Hermes-Relay
+          HTTPS origin for the Dashboard, Gateway, and same-origin Hermes Agent Assistant
           transport (for example a reverse proxy or Cloudflare Tunnel). This becomes
           the next pairing QR's <code className="font-mono">role=public</code> route.
         </CardDescription>
@@ -629,7 +629,7 @@ function EndpointPreviewCard({ endpoints, reachability, onProbe, onRegenerate, b
           <div className="hr-qr-frame hr-pairing-qr flex flex-col items-center gap-2">
             <canvas ref={canvasRef} className="block" />
             <p className="text-xs text-muted-foreground">
-              Scan from the Hermes-Relay Android app. Fresh payload, signed with the
+              Scan from the Hermes Agent Assistant Android app. Fresh payload, signed with the
               host's QR secret — embedding one-shot pairing code.
             </p>
           </div>

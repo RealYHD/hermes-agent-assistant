@@ -1,4 +1,4 @@
-"""In-session ``/relay`` slash command for the hermes-relay plugin.
+"""In-session ``/relay`` slash command for the Hermes Agent Assistant plugin.
 
 Registered via ``ctx.register_command("relay", handler)`` so it is usable
 mid-conversation from any platform (CLI, Telegram, Discord, TUI, …). The
@@ -213,7 +213,7 @@ def _cmd_pair() -> str:
     return (
         f"Pairing code: {code}\n"
         f"{routes}\n"
-        "Enter it in the Hermes-Relay app (Pair → enter code) within the "
+        "Enter it in the Hermes Agent Assistant app (Pair → enter code) within the "
         "pairing window. For a scannable QR, run `hermes pair` in a terminal "
         "on the relay host."
     )
@@ -222,7 +222,7 @@ def _cmd_pair() -> str:
 # ── Help + dispatch ───────────────────────────────────────────────────────────
 
 _HELP = (
-    "/relay — Hermes-Relay control\n"
+    "/relay — Hermes Agent Assistant control\n"
     "  status   Relay reachability + connected-phone summary\n"
     "  devices  List paired devices\n"
     "  revoke   Revoke a device by token prefix\n"
@@ -270,7 +270,7 @@ def register_slash_commands(ctx) -> None:
         ctx.register_command(
             "relay",
             handler=relay_slash_handler,
-            description="Hermes-Relay status, paired devices, and pairing.",
+            description="Hermes Agent Assistant status, paired devices, and pairing.",
             args_hint="status|devices|pair",
         )
     except (AttributeError, TypeError) as exc:

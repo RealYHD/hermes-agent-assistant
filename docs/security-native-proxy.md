@@ -1,6 +1,6 @@
 # Hermes Secure Link Security Contract
 
-**Hermes Secure Link** is the product name for the Relay plugin's optional
+**Hermes Secure Link** is the product name for the Hermes Agent Assistant plugin's optional
 pinned-TLS ingress. It presents one exact HTTPS origin for Android and desktop
 Relay, API-server, and Dashboard traffic. Internal configuration and wire
 compatibility still use `secure_proxy` and `plugin_proxy` identifiers.

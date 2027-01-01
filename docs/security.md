@@ -84,7 +84,7 @@ The Bridge screen keeps an on-device activity log of executed device-control com
 Hermes-Relay does **not** ship its own application-layer cryptography. The
 operator owns both endpoints and can use Tailscale (managed TLS + tailnet ACL
 identity), a reverse proxy with Let's Encrypt, WireGuard or another VPN, or a
-Cloudflare Tunnel. The Relay plugin also offers opt-in **Hermes Secure Link**:
+Cloudflare Tunnel. The Hermes Agent Assistant plugin also offers opt-in **Hermes Secure Link**:
 one TLS origin whose SPKI pin is imported from the operator-reviewed pairing QR.
 Secure Link verifies continuity with that paired endpoint; it does not
 independently identify the physical host or make the listener reachable.

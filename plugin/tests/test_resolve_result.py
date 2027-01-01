@@ -135,7 +135,7 @@ class TestAndroidSearchContactsJitPermission(unittest.TestCase):
         self.assertEqual(result["permission"], "android.permission.READ_CONTACTS")
         self.assertIn("Contacts", result["error"])
         self.assertIn("Settings", result["error"])
-        self.assertIn("Hermes Relay", result["error"])
+        self.assertIn("Hermes Agent Assistant", result["error"])
         self.assertIn("android_search_contacts", result["error"])
 
     def test_permission_denied_legacy_aliases(self) -> None:

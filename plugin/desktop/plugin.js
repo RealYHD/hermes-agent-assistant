@@ -28,7 +28,7 @@ const messages = {
     'action.cancel': 'Cancel',
     'action.confirm': 'Confirm',
     'action.copy': 'Copy invite',
-    'action.open': 'Open Hermes Relay',
+    'action.open': 'Open Hermes Agent Assistant',
     'action.pair': 'Pair Android',
     'action.pairDesktop': 'Desktop compatibility invite',
     'action.refresh': 'Refresh',
@@ -42,8 +42,8 @@ const messages = {
     'pairing.copyFailed': 'The Desktop clipboard bridge is unavailable. Select and copy the invite manually.',
     'pairing.expires': 'One-time invite. Keep it private and use it before it expires.',
     'pairing.title': 'Pairing invite',
-    'pane.description': 'Profile-scoped views of the existing Hermes-Relay service.',
-    'pane.title': 'Hermes Relay',
+    'pane.description': 'Profile-scoped views of the existing Hermes Agent Assistant service.',
+    'pane.title': 'Hermes Agent Assistant',
     'remote.disable': 'Disable Tailscale serving',
     'remote.enable': 'Enable Tailscale serving',
     'remote.probe': 'Probe URL',
@@ -619,7 +619,7 @@ function createRelayPane(ctx) {
             }),
             jsx('p', { className: 'mt-1 text-xs text-(--ui-text-tertiary)', children: t('pane.description') }),
             jsx('nav', {
-              'aria-label': 'Hermes Relay sections',
+              'aria-label': 'Hermes Agent Assistant sections',
               className: 'mt-3 flex flex-wrap gap-1',
               children: tabs.map(([id, icon, label]) => jsx(Button, {
                 size: 'sm',
@@ -651,8 +651,8 @@ function RelayStatus({ open }) {
 
 const plugin = {
   id: PLUGIN_ID,
-  name: 'Hermes Relay',
-  description: 'Profile-scoped Hermes-Relay management through the official Desktop Plugin SDK.',
+  name: 'Hermes Agent Assistant',
+  description: 'Profile-scoped Hermes Agent Assistant management through the official Desktop Plugin SDK.',
   defaultEnabled: false,
   register(ctx) {
     ctx.i18n.register(messages)

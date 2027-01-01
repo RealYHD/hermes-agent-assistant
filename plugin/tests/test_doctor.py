@@ -104,7 +104,7 @@ class DoctorTests(unittest.TestCase):
 
         rendered = doctor.render_doctor_text(report)
 
-        self.assertIn("Hermes-Relay doctor", rendered)
+        self.assertIn("Hermes Agent Assistant doctor", rendered)
         self.assertIn("[OK] plugin-root", rendered)
         self.assertIn("vanilla upstream Hermes", rendered)
 

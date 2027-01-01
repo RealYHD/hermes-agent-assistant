@@ -5,7 +5,7 @@ Android's declarative plugin surface is specified in
 
 ## Specification v1.4
 
-**Status:** v1.0.0 stable. The default path supports chat, Manage, and voice on vanilla upstream Hermes without installing the Relay plugin. Relay is additive: terminal, bridge/device control, notification companion, remote access, extra/provider-native voice, desktop tooling, and dashboard Relay management. Historical phase notes remain in this file for context; the current route ownership source of truth is [`docs/upstream-surface-matrix.md`](upstream-surface-matrix.md).
+**Status:** v1.0.0 stable. The default path supports chat, Manage, and voice on vanilla upstream Hermes without installing the Hermes Agent Assistant plugin. Relay is additive: terminal, bridge/device control, notification companion, remote access, extra/provider-native voice, desktop tooling, and dashboard Relay management. Historical phase notes remain in this file for context; the current route ownership source of truth is [`docs/upstream-surface-matrix.md`](upstream-surface-matrix.md).
 **Repo:** [Codename-11/hermes-relay](https://github.com/Codename-11/hermes-relay)  
 **Updated:** 2026-08-31
 
@@ -113,7 +113,7 @@ Hermes upstream
   |-- Dashboard web       -> Manage, audio, auth, /api/ws tickets
   `-- tui_gateway         -> /api/ws live chat/reasoning transport
 
-Hermes-Relay plugin
+Hermes Agent Assistant plugin
   |-- plugin manager root -> plugin/
   |-- relay server        -> plugin/relay/server.py
   |-- dashboard tab       -> plugin/dashboard/
@@ -226,7 +226,7 @@ sessions, and a timeout must not start another long read automatically.
 Progressive-page failures likewise stop automatic near-end requests and expose
 an explicit retry action; connection/profile changes cancel and reset page state.
 
-Optional Relay plugin metadata is not a standard connection prerequisite.
+Optional Hermes Agent Assistant plugin metadata is not a standard connection prerequisite.
 Upstream session `cwd`, repository-root, and branch metadata own the active
 session's Git context. Relay may enhance that context with repository discovery,
 working-tree details, diffs, and guarded mutations. Host discovery is a
@@ -455,7 +455,7 @@ The primary remote path today is Tailscale. Recommended setup exposes an HTTPS
 listener on tailnet `:10443` that proxies the upstream Dashboard at local `:9119`
 and its same-origin Relay ingress inside a private, ACL-controlled tailnet. Raw
 tailnet HTTP/WS has no application TLS but remains encrypted by Tailscale's
-WireGuard data plane. Public HTTPS remains the next secure fallback. The optional Relay plugin
+WireGuard data plane. Public HTTPS remains the next secure fallback. The optional Hermes Agent Assistant plugin
 **Hermes Secure Link** is a unified alternative: when
 explicitly enabled it listens on `:9443`, advertises the operator-reviewed
 paired endpoint's SPKI material,
@@ -929,7 +929,7 @@ The relay server is **not involved** in chat streaming itself. It remains the ho
 
 Current upstream Hermes Desktop treats generated media and host-local files as a
 standard Dashboard capability. Android follows the same ownership instead of
-requiring the optional Relay plugin.
+requiring the optional Hermes Agent Assistant plugin.
 
 **Source precedence:**
 1. Use bounded `data:` content and explicit HTTP(S) sources directly.
@@ -1399,7 +1399,7 @@ Current Android dependency versions. Source of truth is `gradle/libs.versions.to
 | **Manage** | Dashboard `/api/status`, `/api/auth/me`, `/api/config`, `/api/profiles/*`, `/api/env`, `/api/model/*`, `/api/mcp/*` |
 | **Vanilla Hermes voice** | Dashboard `POST /api/audio/transcribe`, WebSocket `/api/audio/speak-stream`, and `POST /api/audio/speak` compatibility fallback, all scoped by the selected profile when present |
 | **Plugin system** | `register_tool()` via `ctx` for `android_*` and `desktop_*` tools |
-| **Relay plugin** | `hermes pair`, `hermes relay start`, `hermes relay doctor`, `hermes relay compat`, dashboard `/relay` plugin tab |
+| **Hermes Agent Assistant plugin** | `hermes pair`, `hermes relay start`, `hermes relay doctor`, `hermes relay compat`, dashboard `/relay` plugin tab |
 | **Dashboard plugin** | Lives at `plugin/dashboard/`; see §10.1 below |
 | **Official Desktop plugin** | Unified-package `plugin/desktop/plugin.js`; official `@hermes/plugin-sdk` only; see §10.2 below |
 

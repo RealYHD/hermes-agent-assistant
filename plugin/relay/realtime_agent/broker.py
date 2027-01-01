@@ -4830,7 +4830,7 @@ def _native_instructions(session: RealtimeAgentSession) -> str:
         )
     )
     return (
-        "You are the provider-native speech loop for Hermes Relay. Keep replies "
+        "You are the provider-native speech loop for Hermes Agent Assistant. Keep replies "
         "brief and conversational. Active interface: "
         f"{engine_label} ({interface_context['engine']}) through Android Voice Mode, "
         f"provider={interface_context['provider']}, model={interface_context['model']}, "

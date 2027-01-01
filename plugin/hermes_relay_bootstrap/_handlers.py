@@ -1,7 +1,7 @@
 """Compatibility-only handlers for surfaces upstream does not serve natively.
 
 This module began as a mirror of the management endpoints from the pre-upstream
-Hermes-Relay fork branch. Upstream hermes-agent has since absorbed the major
+Hermes Agent Assistant fork branch. Upstream hermes-agent has since absorbed the major
 surfaces natively, and the bootstrap retires per surface as that happens. The
 split as of the sessions/skills retirement (HRUI-002):
 
@@ -58,7 +58,7 @@ Notes on surfaces that were never injected:
 Removal note: registration stays method/path-aware (`_add_route_if_missing`)
 so native upstream routes always win if any of the remaining paths ever land
 in core. Each remaining surface retires individually when core exposes a
-stable equivalent or Hermes-Relay stops depending on it: config, memory,
+stable equivalent or Hermes Agent Assistant stops depending on it: config, memory,
 legacy skill detail/toggle, available-models, and session search.
 """
 

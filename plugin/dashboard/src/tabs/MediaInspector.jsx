@@ -72,7 +72,7 @@ export default function MediaInspector({ autoRefresh }) {
   if (error) {
     return (
       <Alert variant="destructive">
-        <AlertTitle>Hermes-Relay unreachable</AlertTitle>
+        <AlertTitle>Hermes Agent Assistant unreachable</AlertTitle>
         <AlertDescription>
           <pre className="whitespace-pre-wrap text-xs">{error}</pre>
           {!autoRefresh ? (
@@ -92,7 +92,7 @@ export default function MediaInspector({ autoRefresh }) {
       <CardHeader>
         <CardTitle>Media tokens</CardTitle>
         <CardDescription>
-          Diagnostic view of token-backed Hermes-Relay media. Bare-path deliveries are not included.
+          Diagnostic view of token-backed Hermes Agent Assistant media. Bare-path deliveries are not included.
         </CardDescription>
       </CardHeader>
       <CardContent>
