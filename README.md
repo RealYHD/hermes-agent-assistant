@@ -15,9 +15,9 @@
 <p align="center">
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT"></a>
   <a href="https://developer.android.com/about/versions/oreo"><img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84.svg?logo=android&logoColor=white" alt="Android 8.0+"></a>
-  <a href="https://github.com/Codename-11/hermes-relay/actions/workflows/ci-android.yml"><img src="https://github.com/Codename-11/hermes-relay/actions/workflows/ci-android.yml/badge.svg" alt="Android CI"></a>
-  <a href="https://github.com/Codename-11/hermes-relay/releases"><img src="https://img.shields.io/github/v/release/Codename-11/hermes-relay?filter=android-v*&label=release&color=8B5CF6" alt="Latest release"></a>
-  <a href="https://github.com/Codename-11/hermes-relay/tree/main/desktop"><img src="https://img.shields.io/badge/CLI-beta-756cff.svg" alt="CLI (beta)"></a>
+  <a href="https://github.com/RealYHD/hermes-agent-assistant/actions/workflows/ci-android.yml"><img src="https://github.com/RealYHD/hermes-agent-assistant/actions/workflows/ci-android.yml/badge.svg" alt="Android CI"></a>
+  <a href="https://github.com/RealYHD/hermes-agent-assistant/releases"><img src="https://img.shields.io/github/v/release/RealYHD/hermes-agent-assistant?filter=android-v*&label=release&color=8B5CF6" alt="Latest release"></a>
+  <a href="https://github.com/RealYHD/hermes-agent-assistant/tree/main/desktop"><img src="https://img.shields.io/badge/CLI-beta-756cff.svg" alt="CLI (beta)"></a>
 </p>
 
 <p align="center">
@@ -28,9 +28,9 @@
   <a href="docs/readme/README.pt-BR.md">Português (Brasil)</a> ·
   <a href="docs/readme/README.ru.md">Русский</a> ·
   <a href="docs/readme/README.zh-CN.md">简体中文</a><br>
-  <a href="https://hermes-relay.dev/docs/">Documentation</a> ·
-  <a href="https://github.com/Codename-11/hermes-relay/releases">Releases</a> ·
-  <a href="https://github.com/Codename-11/hermes-relay/discussions">Discussions</a> ·
+  <a href="https://github.com/RealYHD/hermes-agent-assistant/tree/main/docs">Documentation</a> ·
+  <a href="https://github.com/RealYHD/hermes-agent-assistant/releases">Releases</a> ·
+  <a href="https://github.com/RealYHD/hermes-agent-assistant/discussions">Discussions</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
   <a href="https://hermes-agent.nousresearch.com">Hermes Agent</a>
 </p>
@@ -56,10 +56,9 @@ Install → connect → talk, in about two minutes.
 
 ### 1 · Install the app
 
-- **Google Play** *(easiest — auto-updates)* — [**install from Google Play**](https://play.google.com/store/apps/details?id=com.axiomlabs.hermesrelay). Chat, voice, sessions, Manage, and inbound files work with standard Hermes; pairing the Hermes-Relay plugin adds Terminal/TUI, notifications, Relay sessions, and media enhancements.
-- **APK** *(full phone-control feature set)* — download the file ending in **`-sideload-release.apk`** from the newest `android-v*` release on [GitHub Releases](https://github.com/Codename-11/hermes-relay/releases) and open it (allow your browser to install unknown apps the first time). Integrity verification, signing fingerprint, and per-build details are in the [Sideload guide](https://hermes-relay.dev/docs/guide/getting-started.html#sideload-apk).
+- **APK** *(full phone-control feature set — the only distribution for this fork)* — download the file starting with **`hermes-agent-assistant-`** and ending in **`-sideload-release.apk`** from the newest `android-v*` release on [GitHub Releases](https://github.com/RealYHD/hermes-agent-assistant/releases) and open it (allow your browser to install unknown apps the first time). Integrity verification, signing fingerprint, and per-build details are in the [Sideload guide](https://github.com/RealYHD/hermes-agent-assistant/blob/main/docs/android-build-lane.md).
 
-Sideload builds check GitHub for updates and show a one-tap banner when you're behind; Play builds update through the Store. See [Release tracks](https://hermes-relay.dev/docs/guide/release-tracks) for the capability matrix.
+Sideload builds check GitHub for updates and show a one-tap banner when you're behind. See [Release tracks](https://github.com/RealYHD/hermes-agent-assistant/tree/main/docs/release) for the capability matrix.
 
 ### 2 · Have the Hermes Dashboard running
 
@@ -73,13 +72,13 @@ hermes dashboard       # start the standard Dashboard/Gateway surface
 ```
 
 Make the dashboard reachable from your phone over a trusted LAN, Tailscale, or
-an HTTPS reverse proxy. The [full walkthrough](https://hermes-relay.dev/docs/guide/getting-started)
+an HTTPS reverse proxy. The [full walkthrough](https://github.com/RealYHD/hermes-agent-assistant/tree/main/docs)
 covers Windows, remote access, and dashboard authentication. You do not need to
 enable the separate API server or invent an API key for the standard path.
 
 Start on a trusted LAN. For away-from-home access, Tailscale is the recommended
 path. Secure Link, public TLS, and experimental routing options are covered in
-the [remote-access guide](https://hermes-relay.dev/docs/guide/remote-access/).
+the [remote-access guide](https://github.com/RealYHD/hermes-agent-assistant/blob/main/docs/remote-access.md).
 
 ### 3 · Connect and talk
 
@@ -110,7 +109,7 @@ The wizard probes everything and finishes with a capability card:
 One dashboard sign-in unlocks Chat, Manage, sessions, and standard voice. That's
 the whole Vanilla Hermes setup.
 
-> **Going places?** Add the Dashboard's Tailscale address — for example `http://100.x.y.z:9119` or a separately published `https://host.ts.net` URL — under **Settings → Gateways → Routes**. Android tests it as a Dashboard route; no API server or API key is required. The app uses LAN at home and switches routes automatically when you leave. See [Remote access](https://hermes-relay.dev/docs/guide/remote-access).
+> **Going places?** Add the Dashboard's Tailscale address — for example `http://100.x.y.z:9119` or a separately published `https://host.ts.net` URL — under **Settings → Gateways → Routes**. Android tests it as a Dashboard route; no API server or API key is required. The app uses LAN at home and switches routes automatically when you leave. See [Remote access](https://github.com/RealYHD/hermes-agent-assistant/blob/main/docs/remote-access.md).
 
 ### 4 · Recommended: pair Relay for the complete experience
 
@@ -119,13 +118,13 @@ Relay sessions, approval-gated page drafts, optional Device Control, and media
 compatibility or sensitivity metadata:
 
 ```bash
-hermes plugins install Codename-11/hermes-relay/plugin --enable
+hermes plugins install RealYHD/hermes-agent-assistant/plugin --enable
 hermes relay doctor
 hermes relay start --no-ssl
 ```
 
 Use `--no-ssl` only on a trusted LAN or VPN. Use the
-[remote-access guide](https://hermes-relay.dev/docs/guide/remote-access/) before
+[remote-access guide](https://github.com/RealYHD/hermes-agent-assistant/blob/main/docs/remote-access.md) before
 exposing any Hermes surface beyond that network.
 
 Refresh or restart the Dashboard/Gateway, open **Relay → Pair new device**, and
@@ -141,9 +140,9 @@ As alternatives, `hermes pair` renders the same Android QR and pasteable invite
 in a terminal, while URL + six-character code and `--register-code` remain
 manual fallbacks when QR or clipboard transfer is unavailable.
 
-**Next:** [Android + Hermes-Relay Quick Start](https://hermes-relay.dev/docs/guide/quick-start) ·
-[Desktop CLI pairing](https://hermes-relay.dev/docs/desktop/pairing) ·
-[server, TLS, legacy install, and uninstall reference](https://hermes-relay.dev/docs/reference/relay-server)
+**Next:** [Android + Hermes-Relay Quick Start](https://github.com/RealYHD/hermes-agent-assistant/tree/main/docs) ·
+[Desktop CLI pairing](https://github.com/RealYHD/hermes-agent-assistant/tree/main/docs) ·
+[server, TLS, legacy install, and uninstall reference](https://github.com/RealYHD/hermes-agent-assistant/tree/main/docs)
 
 **Requirements:** Android 8.0+ (SDK 26) · current upstream [hermes-agent](https://github.com/NousResearch/hermes-agent) with the Dashboard/Gateway enabled · Python 3.11+ when installing the Hermes-Relay plugin. Direct API is optional; the Hermes-Relay plugin is encouraged for the complete experience.
 
@@ -184,7 +183,7 @@ The Android app ships complete AI-assisted catalogs for **Deutsch**, **Español*
 **Settings → Appearance → Language**; translation status and fluent review are
 tracked independently so community corrections remain easy to contribute.
 
-<p align="center"><sub>▶ <a href="https://hermes-relay.dev/docs/guide/getting-started.html#see-it-working">Watch the demo</a> on the docs site</sub></p>
+<p align="center"><sub>▶ <a href="https://github.com/RealYHD/hermes-agent-assistant/tree/main/docs the demo</a> on the docs site</sub></p>
 
 ## Features
 
@@ -200,7 +199,7 @@ tracked independently so community corrections remain easy to contribute.
 - **Security & pairing** — QR pairing, Android Keystore session storage (StrongBox-preferred), TOFU cert pinning, per-channel time-bound grants, user-chosen session TTL.
 - **Stats for Nerds** — local-only analytics: TTFT, token usage, stream health, peak-time charts.
 
-> Sideload builds add direct SMS, contact search, one-tap dialing, and location awareness — handy for fully hands-free intents like *"text Sam I'll be 10 minutes late."* See [Release tracks](https://hermes-relay.dev/docs/guide/release-tracks).
+> Sideload builds add direct SMS, contact search, one-tap dialing, and location awareness — handy for fully hands-free intents like *"text Sam I'll be 10 minutes late."* See [Release tracks](https://github.com/RealYHD/hermes-agent-assistant/tree/main/docs).
 
 ## Hands on any machine — the Hermes-Relay CLI&nbsp;<sub>(beta)</sub>
 
@@ -209,7 +208,7 @@ tracked independently so community corrections remain easy to contribute.
 The agent's brain stays on the host; the CLI lets it call tools **on your machine** over the same WSS relay — `read_file`, `write_file`, `terminal`, `search_files`, `screenshot`, `clipboard`, `open_in_editor`, and more — behind a one-time consent gate, interactive diff approval for patches, and a `--no-tools` kill-switch.
 
 ```powershell
-irm https://raw.githubusercontent.com/Codename-11/hermes-relay/main/desktop/scripts/install.ps1 | iex
+irm https://raw.githubusercontent.com/RealYHD/hermes-agent-assistant/main/desktop/scripts/install.ps1 | iex
 ```
 
 ```bash
@@ -218,7 +217,7 @@ hermes-relay daemon start                      # background tool router — agen
 hermes-relay update                            # self-update via GitHub Releases
 ```
 
-It pairs against the **same relay and credential store** as the Android app — pair once from either, both work. Tagged on the `desktop-v*` [release track](https://github.com/Codename-11/hermes-relay/releases?q=desktop), with historical releases still visible under `cli-v*`.
+It pairs against the **same relay and credential store** as the Android app — pair once from either, both work. Tagged on the `desktop-v*` [release track](https://github.com/RealYHD/hermes-agent-assistant/releases?q=desktop), with historical releases still visible under `cli-v*`.
 
 On Windows, the default installer adds the optional compact **Hermes-Relay CLI UI** tray popup for host selection and pairing, connection and daemon state, per-host Ask/Trusted/Full Access, local grant dialogs, authorized-client revocation, activity, settings, and emergency stop. `hermes-relay update` detects this bundle and updates the CLI and UI together; explicit CLI-only installations stay headless and continue using the standalone binary updater. The UI is a management surface only—chat, TUI, plugins, voice, and agent sessions remain CLI/upstream concerns.
 
@@ -236,9 +235,9 @@ cursors. It remains behind Hermes host policy, grants, targeting, audit, and
 emergency stop; Windows input is an explicit compatibility backend. CUA is not
 bundled or updated automatically, but the local CLI/UI can explicitly install,
 check, or update its verified canonical package. It is never exposed as a raw
-remote tool surface. See the [desktop tools guide](https://hermes-relay.dev/docs/desktop/tools.html#computer-use-engines).
+remote tool surface. See the [desktop tools guide](https://github.com/RealYHD/hermes-agent-assistant/tree/main/docs).
 
-- **Docs:** [CLI guide](https://hermes-relay.dev/docs/desktop/) · [`desktop/README.md`](desktop/README.md)
+- **Docs:** [CLI guide](https://github.com/RealYHD/hermes-agent-assistant/tree/main/docs) · [`desktop/README.md`](desktop/README.md)
 - **AI-agent setup recipe:** `/hermes-relay-desktop-setup`
 
 ## How It Works
@@ -262,11 +261,11 @@ configure API, dashboard, and relay routes without merging their auth models.
 
 | | |
 |---|---|
-| **[User Guide](https://hermes-relay.dev/docs/)** | **Quick start, features, configuration — start here** |
-| [Android](https://hermes-relay.dev/docs/guide/) | Android install + setup + features |
-| [Hermes-Relay CLI](https://hermes-relay.dev/docs/desktop/) | Pairing, subcommands, local tool routing |
-| [Architecture](https://hermes-relay.dev/docs/architecture/) | How the system works under the hood |
-| [API Reference](https://hermes-relay.dev/docs/reference/api.html) | Hermes API endpoints used by both surfaces |
+| **[User Guide](https://github.com/RealYHD/hermes-agent-assistant/tree/main/docs)** | **Quick start, features, configuration — start here** |
+| [Android](https://github.com/RealYHD/hermes-agent-assistant/tree/main/docs) | Android install + setup + features |
+| [Hermes-Relay CLI](https://github.com/RealYHD/hermes-agent-assistant/tree/main/docs) | Pairing, subcommands, local tool routing |
+| [Architecture](https://github.com/RealYHD/hermes-agent-assistant/tree/main/docs) | How the system works under the hood |
+| [API Reference](https://github.com/RealYHD/hermes-agent-assistant/tree/main/docs) | Hermes API endpoints used by both surfaces |
 | [Specification](docs/spec.md) | Full spec — protocol, UI, phases, dependencies |
 | [Architecture Decisions](docs/decisions.md) | ADRs — framework, channels, auth, terminal |
 | [Changelog](CHANGELOG.md) | Release history (`android-v*`, `server-v*`, `desktop-v*`; historical prefixes remain immutable) |
@@ -279,15 +278,15 @@ configure API, dashboard, and relay routes without merging their auth models.
 If an AI assistant manages your server, paste this block into its chat and it will fetch the canonical setup recipe and walk you through install, pairing, and troubleshooting:
 
 ```text
-You are helping me install and maintain Hermes-Relay (https://github.com/Codename-11/hermes-relay) — a native Android client + a CLI + a Python plugin for the Hermes AI agent platform.
+You are helping me install and maintain Hermes-Relay (https://github.com/RealYHD/hermes-agent-assistant) — a native Android client + a CLI + a Python plugin for the Hermes AI agent platform.
 
 Read the canonical setup recipe before acting:
-  https://raw.githubusercontent.com/Codename-11/hermes-relay/main/skills/devops/hermes-relay-self-setup/SKILL.md
+  https://raw.githubusercontent.com/RealYHD/hermes-agent-assistant/main/skills/devops/hermes-relay-self-setup/SKILL.md
 
 Then guide me through:
 - Verifying hermes-agent is already installed (it's a prerequisite — Hermes-Relay is a plugin, not standalone)
-- Running the server-plugin install one-liner: `curl -fsSL https://raw.githubusercontent.com/Codename-11/hermes-relay/main/install.sh | bash`
-- Connecting my phone by Vanilla Hermes API URL/key first, then optionally pairing Relay via `hermes pair` or `/hermes-relay-pair` for power tools; OR pairing my laptop via the Hermes-Relay CLI (`irm https://raw.githubusercontent.com/Codename-11/hermes-relay/main/desktop/scripts/install.ps1 | iex` on Windows, then `hermes-relay pair --remote ws://<host>:8767`)
+- Running the server-plugin install one-liner: `curl -fsSL https://raw.githubusercontent.com/RealYHD/hermes-agent-assistant/main/install.sh | bash`
+- Connecting my phone by Vanilla Hermes API URL/key first, then optionally pairing Relay via `hermes pair` or `/hermes-relay-pair` for power tools; OR pairing my laptop via the Hermes-Relay CLI (`irm https://raw.githubusercontent.com/RealYHD/hermes-agent-assistant/main/desktop/scripts/install.ps1 | iex` on Windows, then `hermes-relay pair --remote ws://<host>:8767`)
 - Verifying with `hermes-status` (server) or `hermes-relay doctor` (CLI)
 
 Always confirm before running shell commands. Never restart hermes-gateway without asking. If any step fails, consult the Troubleshooting section in the SKILL.md and ask me for the exact error.
@@ -381,15 +380,15 @@ Hermes-Relay is built for [Hermes Agent](https://github.com/NousResearch/hermes-
 
 ## Questions, ideas, or bugs?
 
-Use [GitHub Discussions](https://github.com/Codename-11/hermes-relay/discussions) for setup questions, early ideas, broader conversation, and things you are building with Hermes-Relay. If something is reproducibly broken or you have a specific, actionable feature request, [open an issue](https://github.com/Codename-11/hermes-relay/issues/new). This is an indie project and every report helps shape where it goes next.
+Use [GitHub Discussions](https://github.com/RealYHD/hermes-agent-assistant/discussions) for setup questions, early ideas, broader conversation, and things you are building with Hermes-Relay. If something is reproducibly broken or you have a specific, actionable feature request, [open an issue](https://github.com/RealYHD/hermes-agent-assistant/issues/new). This is an indie project and every report helps shape where it goes next.
 
 ## Star History
 
-<a href="https://www.star-history.com/?repos=Codename-11%2Fhermes-relay&type=date&legend=top-left">
+<a href="https://www.star-history.com/?repos=RealYHD%2Fhermes-agent-assistant&type=date&legend=top-left">
  <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=Codename-11/hermes-relay&type=date&theme=dark&legend=top-left&sealed_token=LpoTO7nnGWAwvnRyEeMuKowbf1fe6tQP9n6EbjX-9HTG0uGPrSD_OaNkloMDIM5ugTCg_14LB3XpQTx7v4fBn7PAtMZhO87iIlK5lo42Z31x8myptmcmnQ" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=Codename-11/hermes-relay&type=date&legend=top-left&sealed_token=LpoTO7nnGWAwvnRyEeMuKowbf1fe6tQP9n6EbjX-9HTG0uGPrSD_OaNkloMDIM5ugTCg_14LB3XpQTx7v4fBn7PAtMZhO87iIlK5lo42Z31x8myptmcmnQ" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=Codename-11/hermes-relay&type=date&legend=top-left&sealed_token=LpoTO7nnGWAwvnRyEeMuKowbf1fe6tQP9n6EbjX-9HTG0uGPrSD_OaNkloMDIM5ugTCg_14LB3XpQTx7v4fBn7PAtMZhO87iIlK5lo42Z31x8myptmcmnQ" />
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=RealYHD/hermes-agent-assistant&type=date&theme=dark&legend=top-left&sealed_token=LpoTO7nnGWAwvnRyEeMuKowbf1fe6tQP9n6EbjX-9HTG0uGPrSD_OaNkloMDIM5ugTCg_14LB3XpQTx7v4fBn7PAtMZhO87iIlK5lo42Z31x8myptmcmnQ" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=RealYHD/hermes-agent-assistant&type=date&legend=top-left&sealed_token=LpoTO7nnGWAwvnRyEeMuKowbf1fe6tQP9n6EbjX-9HTG0uGPrSD_OaNkloMDIM5ugTCg_14LB3XpQTx7v4fBn7PAtMZhO87iIlK5lo42Z31x8myptmcmnQ" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=RealYHD/hermes-agent-assistant&type=date&legend=top-left&sealed_token=LpoTO7nnGWAwvnRyEeMuKowbf1fe6tQP9n6EbjX-9HTG0uGPrSD_OaNkloMDIM5ugTCg_14LB3XpQTx7v4fBn7PAtMZhO87iIlK5lo42Z31x8myptmcmnQ" />
  </picture>
 </a>
 
