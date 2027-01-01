@@ -2,6 +2,29 @@
   "schema": 3,
   "versions": [
     {
+      "version": "0.8.0",
+      "title": "Server-Plugin Rebrand + CLI Deprecation",
+      "date": "2027-01-01",
+      "summary": "The optional server-side plugin and its docs are rebranded to Hermes Agent Assistant with wire-compat identifiers untouched, and the Hermes-Relay CLI is marked deprecated: official Hermes Desktop computer use already covers the paired-machine use case.",
+      "changes": [
+        {
+          "id": "server-plugin-rebrand",
+          "kind": "improved",
+          "title": "Server plugin rebranded",
+          "summary": "User-visible strings across plugin/, dashboard bundle and docs now read Hermes Agent Assistant; fork attribution kept, wire contracts (routes, headers, scheme, ports, config keys) byte-identical.",
+          "highlight": true
+        },
+        {
+          "id": "cli-deprecated",
+          "kind": "improved",
+          "title": "Relay CLI deprecated",
+          "summary": "README marks the Hermes-Relay CLI deprecated: official Hermes Desktop remote computer use covers paired-machine control; binaries kept for wire compat and headless hosts.",
+          "highlight": true
+        }
+      ],
+      "playNotes": "Server-side plugin rebranded to Hermes Agent Assistant; relay CLI deprecated in favor of Hermes Desktop computer use."
+    },
+    {
       "version": "0.7.0",
       "title": "Phone Glyph + 0.x Reset",
       "date": "2027-01-01",

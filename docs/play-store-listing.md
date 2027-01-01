@@ -91,9 +91,9 @@ This app is a community project and is not affiliated with or endorsed by NousRe
 Paste into Play Console → **What's new** (≤500 characters):
 
 ```
-v0.7.0 - Phone Glyph + 0.x Reset
+v0.8.0 - Server-Plugin Rebrand + CLI Deprecation
 
-New launcher icon (phone in hand) that follows light/dark, plus the finished theme sweep.
+Server-side plugin rebranded to Hermes Agent Assistant; relay CLI deprecated in favor of Hermes Desktop computer use.
 ```
 ## Category
 
