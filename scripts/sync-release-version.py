@@ -34,6 +34,15 @@ import sys
 SEMVER_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$")
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 
+# The @semantic-release/changelog plugin prepends the release-notes-generator
+# output, whose heading uses the stock `## [X.Y.Z](compare) (date)` format.
+# Normalize the freshly written top heading to this repo's convention
+# (`## [Plugin X.Y.Z] - date`) so release-plugin.yml's heading check passes.
+CHANGELOG_HEADING_RE = re.compile(
+    r"^## \[(\d+\.\d+\.\d+(?:-[a-zA-Z0-9.]+)?)\]\([^)]*\) \(\d{4}-\d{2}-\d{2}\)",
+    re.MULTILINE,
+)
+
 REGEX_TARGETS: list[tuple[str, str, str]] = [
     ("pyproject.toml", r'^version *= *"[^"]*"', 'version = "{version}"'),
     (
@@ -79,6 +88,27 @@ def update_json_version(rel_path: str, package_lock: bool, version: str) -> None
     print(f"  [ok] {rel_path} -> {version}")
 
 
+def rewrite_changelog_heading(version: str) -> None:
+    path = REPO_ROOT / "CHANGELOG.md"
+    if not path.is_file():
+        print("  [--] CHANGELOG.md not found; skipping heading normalization")
+        return
+    text = path.read_text(encoding="utf-8")
+    match = CHANGELOG_HEADING_RE.search(text)
+    if match is None:
+        print("[x] CHANGELOG.md has no auto-generated release heading to normalize", file=sys.stderr)
+        raise SystemExit(1)
+    if match.group(1) != version:
+        print(
+            f"[x] CHANGELOG.md top heading is {match.group(1)}, expected {version}",
+            file=sys.stderr,
+        )
+        raise SystemExit(1)
+    updated = CHANGELOG_HEADING_RE.sub(f"## [Plugin {version}]", text, count=1)
+    path.write_text(updated, encoding="utf-8")
+    print(f"  [ok] CHANGELOG.md heading -> ## [Plugin {version}]")
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print("usage: sync-release-version.py <new-version>", file=sys.stderr)
@@ -97,6 +127,8 @@ def main() -> int:
         if not (REPO_ROOT / rel_path).is_file():
             raise SystemExit(f"[x] missing {rel_path} - run from the repository root")
         update_json_version(rel_path, package_lock, version)
+
+    rewrite_changelog_heading(version)
 
     check = subprocess.run(
         [sys.executable, str(REPO_ROOT / "scripts/check-plugin-version-sync.py"), "--expect", version],

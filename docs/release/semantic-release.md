@@ -33,8 +33,8 @@ as *automation inside* the existing lane instead of a fourth parallel lane.
 
 | File | Purpose |
 |---|---|
-| `.releaserc.json` | Plugin-scope config: commit-analyzer → release-notes-generator → changelog (`CHANGELOG.md`, header `## [Plugin ${version}] - ${date}`) → exec (`prepareCmd` runs the sync script with `${nextRelease.version}`) → `@semantic-release/git` (explicit asset list incl. `CHANGELOG.md`) → `@semantic-release/github`. No `branches` override — semantic-release defaults (which include `main`) apply. |
-| `scripts/sync-release-version.py` | Writes `${nextRelease.version}` into the six plugin-owned metadata files and validates with `scripts/check-plugin-version-sync.py --expect`. |
+| `.releaserc.json` | Plugin-scope config: commit-analyzer → release-notes-generator → changelog (`CHANGELOG.md`, `changelogTitle` keeps the preamble above new sections) → exec (`prepareCmd` runs the sync script with `${nextRelease.version}`) → `@semantic-release/git` (explicit asset list incl. `CHANGELOG.md`) → `@semantic-release/github`. No `branches` override — semantic-release defaults (which include `main`) apply. |
+| `scripts/sync-release-version.py` | Writes `${nextRelease.version}` into the six plugin-owned metadata files, normalizes the fresh CHANGELOG heading to `## [Plugin <version>] - <date>`, and validates with `scripts/check-plugin-version-sync.py --expect`. |
 | `package.json` (root, `"private": true`) + `package-lock.json` | Release tooling only. Pinned: `semantic-release@25.0.9`, `@semantic-release/exec@7.1.0`, `@semantic-release/git@11.0.1`, `@semantic-release/changelog@8.0.0`, `@commitlint/cli@21.3.0`, `@commitlint/config-conventional@21.3.0`. Not published, not part of the pnpm workspace contract. Both are force-added past the `.gitignore` root-manifest anchor (the same precedent as `user-docs/package.json`). |
 | `.github/workflows/release-semantic.yml` | Push-to-`main` gated job with `contents/issues/pull-requests: write`; runs `npm ci && npx semantic-release`. |
 
@@ -102,11 +102,13 @@ notes are generated from conventional commits:
 - **GitHub Release body** — `@semantic-release/release-notes-generator`
   drafts it from `feat:`/`fix:`/`BREAKING CHANGE` commits;
   `@semantic-release/github` publishes it with the tag.
-- **CHANGELOG.md** — `@semantic-release/changelog` prepends a
-  `## [Plugin <version>] - <date>` section (the heading
-  `release-plugin.yml` validates) above the hand-written history, which is
-  preserved untouched. `CHANGELOG.md` is part of the `@semantic-release/git`
-  asset list, so the generated section is committed with the version bump.
+- **CHANGELOG.md** — `@semantic-release/changelog` prepends the generated
+  notes below the file preamble (`changelogTitle`); `scripts/sync-release-version.py`
+  then normalizes the fresh heading to this repo's `## [Plugin <version>] - <date>`
+  convention (the heading `release-plugin.yml` validates). Hand-written
+  history is preserved untouched. `CHANGELOG.md` is part of the
+  `@semantic-release/git` asset list, so the generated section is committed
+  with the version bump.
 - **Assets** — `release-plugin.yml` no longer renders
   `PLUGIN_RELEASE_NOTES.md` into the release body; it uploads
   wheel/sdist/checksums with `gh release upload --clobber`, leaving the
