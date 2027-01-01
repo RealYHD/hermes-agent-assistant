@@ -1,4 +1,4 @@
-# Hermes Agent Assistant Android v1.24.0
+# Hermes Agent Assistant Android v1.25.0
 
 **Release Date:** January 1, 2027
 
@@ -10,15 +10,18 @@ Verify the download against `SHA256SUMS.txt`.
 
 ## Summary
 
-First-run setup now follows the selected brand theme: onboarding accents, the CTA gradient, the status dot, and hero tints read the active palette instead of hardcoded purple. The sphere intro and the system splash already follow light/dark.
+The last of the old-brand surfaces are on the palette. The getting-started hero no longer shows the baked purple-on-black logo: it draws the launcher glyph tinted with the active palette. The terminal shell and its webview host move from the old `#1A1A2E` to brand ink-dark, and the destructive-action scrim and about tile read the themed background.
 
 ## Changed
 
-- Onboarding hooked into the active theme: accent, CTA gradient (Electric → ElectricMuted), status dot, and hero icon tints follow the brand palette in light and dark.
-- Everything else carries over from 1.23.0 (Nous Ink default brand, branded notification accents, release-signed APKs).
+- Getting-started hero: launcher glyph on a themed disc replaces `onboarding_hero_option1.png`.
+- Terminal shell background and WebView host color: `#1A1A2E` → brand ink-dark `#0B0B0D` (terminal stays dark by design for xterm).
+- Destructive-action scrim and about tile background follow `RelayRefresh.Background`.
+- IDE preview backgrounds aligned (developer surfaces only).
+- Everything else carries over from 1.24.0 (onboarding theme hook, Nous Ink default brand, release-signed APKs).
 
 ## Install / Verify
 
-- App version: **1.24.0** (versionCode **65**).
+- App version: **1.25.0** (versionCode **66**).
 - Requires a Hermes gateway v1.1.2+ (session-authority aware). Legacy gateways keep the pre-authority frame behavior.
 - Signed with the stable release keystore since 1.23.0 — no uninstall needed to update from a stable-key build.
