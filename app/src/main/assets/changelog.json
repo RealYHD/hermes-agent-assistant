@@ -2,6 +2,22 @@
   "schema": 3,
   "versions": [
     {
+      "version": "1.25.0",
+      "title": "Old-Theme Sweep",
+      "date": "2027-01-01",
+      "summary": "Last of the old-brand surfaces moved onto the palette: the getting-started hero now draws the launcher glyph in theme colors instead of a baked purple logo, and the terminal shell, destructive-action scrim, and about tile follow the brand surfaces.",
+      "changes": [
+        {
+          "id": "old-theme-sweep",
+          "kind": "improved",
+          "title": "Getting-started hero and strays re-themed",
+          "summary": "Onboarding hero swaps the baked purple-on-black logo PNG for the launcher glyph tinted with the active palette; terminal background and webview host move to brand ink-dark; scrim and about tile read the themed background.",
+          "highlight": true
+        }
+      ],
+      "playNotes": "Getting-started screens now show the current brand mark in your theme's colors."
+    },
+    {
       "version": "1.24.0",
       "title": "Onboarding Re-themed",
       "date": "2027-01-01",

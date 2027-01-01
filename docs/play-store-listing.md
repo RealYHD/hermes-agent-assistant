@@ -91,9 +91,9 @@ This app is a community project and is not affiliated with or endorsed by NousRe
 Paste into Play Console → **What's new** (≤500 characters):
 
 ```
-v1.24.0 - Onboarding Re-themed
+v1.25.0 - Old-Theme Sweep
 
-First-run setup now follows your theme: onboarding accents and tints match the active brand theme.
+Getting-started screens now show the current brand mark in your theme's colors.
 ```
 ## Category
 

@@ -1,7 +1,7 @@
-v1.24.0 - Onboarding Re-themed
+v1.25.0 - Old-Theme Sweep
 
 Summary
-* First-run setup now follows the selected brand theme: onboarding accents, gradient, status dot, and hero tints read the active palette, and the sphere intro and splash already follow light/dark.
+* Last of the old-brand surfaces moved onto the palette: the getting-started hero now draws the launcher glyph in theme colors instead of a baked purple logo, and the terminal shell, destructive-action scrim, and about tile follow the brand surfaces.
 
 Highlights
-* Onboarding hooked into the theme — Onboarding accent, CTA gradient, status dot, and hero tints read the active palette via RelayRefresh instead of hardcoded purple/green — first-run setup matches the brand in light and dark.
+* Getting-started hero and strays re-themed — Onboarding hero swaps the baked purple-on-black logo PNG for the launcher glyph tinted with the active palette; terminal background and webview host move to brand ink-dark; scrim and about tile read the themed background.

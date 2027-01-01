@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Android 1.25.0] - 2027-01-01
+
+### Changed
+
+- Old-theme sweep: getting-started hero draws the launcher glyph in palette colors (no baked purple logo PNG); terminal shell + webview host on brand ink-dark; destructive-action scrim and about tile follow the themed background.
+
 ## [Android 1.24.0] - 2027-01-01
 
 ### Changed
