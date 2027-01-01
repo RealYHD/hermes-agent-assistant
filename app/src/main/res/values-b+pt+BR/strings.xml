@@ -5,10 +5,10 @@
     <string name="clarify_batch_expired">Esta solicitação terminou</string>
     <string name="clarify_batch_sending">Enviando resposta…</string>
     <string name="clarify_batch_answered">Perguntas respondidas (%1$d)</string>
-    <string name="app_name">Hermes-Relay</string>
+    <string name="app_name">Hermes Agent Assistant</string>
     <string name="app_title">Hermes-Relay</string>
     <string name="agent_interface">interface do agente</string>
-    <string name="notification_companion_label">assistente de notificações do Hermes-Relay</string>
+    <string name="notification_companion_label">assistente de notificações do Hermes Agent Assistant</string>
     <string name="onboarding_skip_setup_title">Pular a configuração?</string>
     <string name="onboarding_skip_setup_text">Sem problema — você pode explorar a demonstração e adicionar seu próprio gateway Hermes a qualquer momento em Configurações → Gateways. O pareamento com o Relay para ferramentas avançadas também pode ser adicionado depois.</string>
     <string name="onboarding_skip_for_now">Pular por enquanto</string>
@@ -1139,7 +1139,7 @@
     <string name="about_title">Sobre</string>
     <string name="about_back">Voltar</string>
     <string name="about_section_title">Sobre</string>
-    <string name="about_app_name">Hermes-Relay</string>
+    <string name="about_app_name">Hermes Agent Assistant</string>
     <string name="about_app_tagline">Cliente Android nativo para o Hermes Agent</string>
     <string name="about_em_dash">—</string>
     <string name="about_dev_options_unlocked">Opções do desenvolvedor desbloqueadas</string>

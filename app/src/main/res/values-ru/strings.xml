@@ -5,10 +5,10 @@
     <string name="clarify_batch_expired">Этот запрос завершён</string>
     <string name="clarify_batch_sending">Отправка ответа…</string>
     <string name="clarify_batch_answered">Отвеченные вопросы (%1$d)</string>
-    <string name="app_name">Hermes-Relay</string>
+    <string name="app_name">Hermes Agent Assistant</string>
     <string name="app_title">Hermes-Relay</string>
     <string name="agent_interface">интерфейс агента</string>
-    <string name="notification_companion_label">Hermes-Relay уведомление-компаньон</string>
+    <string name="notification_companion_label">Hermes Agent Assistant уведомление-компаньон</string>
     <string name="onboarding_skip_setup_title">Пропустить настройку?</string>
     <string name="onboarding_skip_setup_text">Без проблем — изучите демоверсию, а затем в любое время добавьте свой шлюз Hermes в разделе Настройки → Шлюзы. Сопряжение Relay для расширенных инструментов можно добавить позже.</string>
     <string name="onboarding_skip_for_now">Пропустить на время</string>
@@ -1211,7 +1211,7 @@
     <string name="about_title">О программе</string>
     <string name="about_back">Назад</string>
     <string name="about_section_title">О программе</string>
-    <string name="about_app_name">Hermes-Relay</string>
+    <string name="about_app_name">Hermes Agent Assistant</string>
     <string name="about_app_tagline">Нативный клиент Android для Агента Гермеса</string>
     <string name="about_em_dash">—</string>
     <string name="about_dev_options_unlocked">Разработчик: опции разблокированы</string>

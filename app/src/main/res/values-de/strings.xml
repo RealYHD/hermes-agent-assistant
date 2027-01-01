@@ -5,10 +5,10 @@
     <string name="clarify_batch_expired">Diese Anfrage ist beendet</string>
     <string name="clarify_batch_sending">Antwort wird gesendet…</string>
     <string name="clarify_batch_answered">Beantwortete Fragen (%1$d)</string>
-    <string name="app_name">Hermes-Relay</string>
+    <string name="app_name">Hermes Agent Assistant</string>
     <string name="app_title">Hermes-Relay</string>
     <string name="agent_interface">Agentenoberfläche</string>
-    <string name="notification_companion_label">Hermes-Relay-Benachrichtigungsassistent</string>
+    <string name="notification_companion_label">Hermes Agent Assistant-Benachrichtigungsassistent</string>
 
     <string name="onboarding_skip_setup_title">Einrichtung überspringen?</string>
     <string name="onboarding_skip_setup_text">Kein Problem — erkunde die Demo und sieh dir an, wie Hermes-Relay funktioniert. Dein eigenes Hermes-Gateway kannst du jederzeit unter Einstellungen → Gateways hinzufügen. Die Relay-Kopplung für Profiwerkzeuge ist auch später möglich.</string>
@@ -1194,7 +1194,7 @@
     <string name="about_title">Info</string>
     <string name="about_back">Zurück</string>
     <string name="about_section_title">Info</string>
-    <string name="about_app_name">Hermes-Relay</string>
+    <string name="about_app_name">Hermes Agent Assistant</string>
     <string name="about_app_tagline">Native Android-App für Hermes Agent</string>
     <string name="about_em_dash">—</string>
     <string name="about_dev_options_unlocked">Entwickleroptionen freigeschaltet</string>

@@ -5,10 +5,10 @@
     <string name="clarify_batch_expired">此请求已结束</string>
     <string name="clarify_batch_sending">正在发送回答…</string>
     <string name="clarify_batch_answered">已回答的问题（%1$d）</string>
-    <string name="app_name">Hermes-Relay</string>
+    <string name="app_name">Hermes Agent Assistant</string>
     <string name="app_title">Hermes-Relay</string>
     <string name="agent_interface">代理界面</string>
-    <string name="notification_companion_label">Hermes-Relay 通知助手</string>
+    <string name="notification_companion_label">Hermes Agent Assistant 通知助手</string>
 
     <string name="onboarding_skip_setup_title">跳过设置？</string>
     <string name="onboarding_skip_setup_text">没问题，你可以先体验演示；以后也可以随时在“设置 → 网关”中添加自己的 Hermes 网关。高级工具所需的 Relay 配对也可以稍后添加。</string>
@@ -1188,7 +1188,7 @@
     <string name="about_title">关于</string>
     <string name="about_back">返回</string>
     <string name="about_section_title">关于</string>
-    <string name="about_app_name">Hermes-Relay</string>
+    <string name="about_app_name">Hermes Agent Assistant</string>
     <string name="about_app_tagline">Hermes Agent 的原生 Android 客户端</string>
     <string name="about_em_dash">—</string>
     <string name="about_dev_options_unlocked">开发者选项已解锁</string>
