@@ -8,6 +8,7 @@ import com.hermesandroid.relay.data.MessageRole
 import com.hermesandroid.relay.data.RealtimeConversationContextMessage
 import com.hermesandroid.relay.data.RelayEndpointContract
 import com.hermesandroid.relay.data.isDashboardRelayIngressUrl
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -180,6 +181,14 @@ class RelayVoiceClient(
         webSocketFactory?.invoke(request, listener)
             ?: callClient(request.url.toString()).newWebSocket(request, listener)
 
+    /**
+     * Build the WebSocket request for [url], attaching the paired relay session
+     * credential. Dashboard ingress dials additionally need a fresh single-use
+     * ticket; when the ticket provider is missing or the mint returns null this
+     * throws [IOException]. Every voice connect site catches that and surfaces a
+     * recoverable voice failure instead of letting it escape as a crash
+     * (Codename-11/hermes-relay#904).
+     */
     private suspend fun voiceWebSocketRequest(url: String, relayToken: String): Request {
         val dashboardIngress = isDashboardRelayIngressUrl(url)
         val outerRequest = if (dashboardIngress) {
@@ -1171,7 +1180,19 @@ class RelayVoiceClient(
             return webSocket
         }
 
-        val socket = openSocket(resume = false)
+        val socket = try {
+            openSocket(resume = false)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            // A ticket-mint or dial failure must surface as a recoverable
+            // voice error, never escape the Result-returning connect path.
+            completeFailure(
+                "Voice output websocket failed: ${e.message ?: "network error"}",
+                e,
+            )
+            null
+        }
         val routeWatcher = startRouteResumeWatcher(
             surface = "Voice output",
             completed = completed,
@@ -1198,7 +1219,7 @@ class RelayVoiceClient(
             }
         } catch (e: Exception) {
             currentSocket.get()?.close(1001, "timeout")
-            socket.close(1001, "timeout")
+            socket?.close(1001, "timeout")
             Result.failure(IOException("Voice output timed out", e))
         } finally {
             firstAudioWatchdog.cancel()
@@ -1233,7 +1254,16 @@ class RelayVoiceClient(
         var audioChunks = 0
         var audioBytes = 0
 
-        val request = voiceWebSocketRequest("$wsBase${session.websocketPath}", token)
+        val request = try {
+            voiceWebSocketRequest("$wsBase${session.websocketPath}", token)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            Log.w(TAG, "Realtime voice websocket request failed: ${e.message}")
+            return@withContext Result.failure(
+                IOException("Realtime voice websocket failed: ${e.message ?: "network error"}", e),
+            )
+        }
 
         val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -2357,7 +2387,20 @@ class RelayVoiceClient(
             null
         }
 
-        val initialSocket = openSocket(resume = false) ?: currentSocket.get()
+        val openedSocket = try {
+            openSocket(resume = false)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            // Ticket-mint or dial failure on initial connect: claim the failure
+            // so the completion path below returns it as a recoverable Result.
+            completeFailure(
+                "Realtime agent websocket failed: ${e.message ?: "network error"}",
+                e,
+            )
+            null
+        }
+        val initialSocket = openedSocket ?: currentSocket.get()
         val routeWatcherResumeEpisode = AtomicLong(0L)
         val routeWatcher = startRouteResumeWatcher(
             surface = "Realtime agent",
