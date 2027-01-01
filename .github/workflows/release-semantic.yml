@@ -16,6 +16,13 @@ on:
   push:
     branches:
       - main
+    paths:
+      - "plugin/**"
+      - ".releaserc.json"
+      - "package.json"
+      - "package-lock.json"
+      - "scripts/sync-release-version.py"
+      - "commitlint.config.js"
 
 permissions:
   contents: write
