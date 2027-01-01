@@ -54,6 +54,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -187,6 +188,7 @@ fun AboutScreen(
                         Image(
                             painter = painterResource(R.drawable.ic_launcher_foreground),
                             contentDescription = stringResource(R.string.about_app_name),
+                            colorFilter = ColorFilter.tint(RelayRefresh.Ink),
                             modifier = Modifier.size(80.dp)
                         )
                     }
