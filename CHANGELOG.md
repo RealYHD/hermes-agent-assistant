@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Plugin 1.14.2]
+
+
+### Bug Fixes
+
+* **android:** align 1.20.0 release-note surfaces with the checker ([a603b6a](https://github.com/RealYHD/hermes-agent-assistant/commit/a603b6ad8490924ed2f51ac85f591ad525c66aad))
+
 ## [Plugin 1.14.1] - 2027-01-01
 
 
