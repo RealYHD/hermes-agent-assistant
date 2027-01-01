@@ -278,7 +278,7 @@ object NotificationTriggerPromptNotifier {
         ).apply {
             description = "Prompts shown when an explicitly enabled notification trigger matches."
             setShowBadge(true)
-            setColor(NotificationBrand.accent(context))
+            setLightColor(NotificationBrand.accent(context))
         }
         nm.createNotificationChannel(channel)
     }

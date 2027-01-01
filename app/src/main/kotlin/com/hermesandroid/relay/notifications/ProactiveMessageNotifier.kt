@@ -234,7 +234,7 @@ object ProactiveMessageNotifier {
         ).apply {
             description = "Messages your Hermes agent sends to you on its own."
             setShowBadge(true)
-            setColor(NotificationBrand.accent(context))
+            setLightColor(NotificationBrand.accent(context))
         }
         nm.createNotificationChannel(channel)
     }
