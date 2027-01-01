@@ -42,8 +42,6 @@ on:
       - "scripts/tests/check_android_release_notes_test.py"
       - ".github/workflows/ci-android.yml"
       - ".github/workflows/android-on-demand.yml"
-      - ".github/workflows/play-preflight-android.yml"
-      - ".github/workflows/approve-release-android.yml"
       - ".github/workflows/release-android.yml"
 
 # Cancel superseded PR and dev runs. Never cancel main: every release-branch
