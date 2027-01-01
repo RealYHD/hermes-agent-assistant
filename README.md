@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <em>Fork of <a href="https://github.com/ostrolucky/hermes-relay">ostrolucky/hermes-relay</a> — maintained sideload-only under <a href="https://github.com/RealYHD/hermes-agent-assistant">RealYHD</a>.</em>
+  <em>Fork of <a href="https://github.com/ostrolucky/hermes-relay">ostrolucky/hermes-relay</a> — maintained sideload-only under <a href="https://github.com/RealYHD/hermes-agent-assistant">RealYHD</a>. Independent project; not affiliated with or endorsed by Nous Research.</em>
 </p>
 
 <p align="center">
