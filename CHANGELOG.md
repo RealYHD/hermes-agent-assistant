@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Android 1.23.0] - 2027-01-01
+
+### Changed
+
+- Default brand theme is now **Nous Ink**: paper-light / ink-dark surfaces with an electric-blue accent; the system splash follows day/night.
+- Notification channels carry the brand accent (light and night variants) across chat, triggers, proactive, turn-complete, wake word, keep-alive, and sign-in.
+- Brand copy pass: app-identity surfaces say Hermes Agent Assistant instead of Hermes-Relay.
+
 ## [Android 1.22.0] - 2027-01-01
 
 ### Changed

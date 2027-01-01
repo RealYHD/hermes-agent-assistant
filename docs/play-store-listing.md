@@ -91,9 +91,9 @@ This app is a community project and is not affiliated with or endorsed by NousRe
 Paste into Play Console → **What's new** (≤500 characters):
 
 ```
-v1.22.0 - New App Icon
+v1.23.0 - Nous Ink Brand
 
-New launcher icon: the Nous Girl ink mark holding a clipboard, on off-white.
+New Nous Ink default theme (paper light / ink dark with electric-blue accent), branded notification accents, and a brand copy pass.
 ```
 ## Category
 

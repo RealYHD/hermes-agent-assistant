@@ -37,7 +37,7 @@ class NativeDashboardAuthService : Service() {
                 NotificationChannel(CHANNEL_ID, getString(R.string.dashboard_sign_in), NotificationManager.IMPORTANCE_LOW)
                     .apply {
                         setShowBadge(false)
-                        color = NotificationBrand.accent(this@NativeDashboardAuthService)
+                        setColor(NotificationBrand.accent(this@NativeDashboardAuthService))
                     },
             )
             val notification = NotificationCompat.Builder(this@NativeDashboardAuthService, CHANNEL_ID)

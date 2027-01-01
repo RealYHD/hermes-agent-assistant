@@ -169,7 +169,7 @@ def _validate_record_versions(version: str, errors: list[str]) -> None:
     if f"## [Android {version}]" not in changelog:
         errors.append(f"CHANGELOG.md has no [Android {version}] release heading")
     release_notes = _read_text(pathlib.Path("RELEASE_NOTES.md"))
-    if not release_notes.startswith(f"# Hermes-Relay Android v{version}\n"):
+    if not release_notes.startswith(f"# Hermes Agent Assistant Android v{version}\n"):
         errors.append(f"RELEASE_NOTES.md does not describe Android v{version}")
 
 
