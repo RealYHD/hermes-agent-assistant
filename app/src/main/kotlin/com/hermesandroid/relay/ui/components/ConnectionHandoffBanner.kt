@@ -51,6 +51,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.pointer.pointerInput
 import com.hermesandroid.relay.viewmodel.ConnectionHandoffTraceEntry
+import com.hermesandroid.relay.ui.theme.RelayRefresh
 import com.hermesandroid.relay.viewmodel.ConnectionStatusSnapshot
 import com.hermesandroid.relay.viewmodel.ConnectionStatusTone
 import com.hermesandroid.relay.viewmodel.ConnectionStepState
@@ -303,7 +304,7 @@ fun ConnectionStatusToast(
 }
 
 /** Success green shared with [ConnectionStatusBadge] for a consistent "ok" cue. */
-private val StepDoneGreen = Color(0xFF4CAF50)
+private val StepDoneGreen = RelayRefresh.Green
 
 private val STEP_SPINNER_FRAMES = listOf("|", "/", "-", "\\")
 

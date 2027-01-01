@@ -33,6 +33,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import com.hermesandroid.relay.viewmodel.VoiceState
+import com.hermesandroid.relay.ui.theme.RelayRefresh
 import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.min
@@ -65,9 +66,9 @@ import kotlin.math.sin
 
 // Exact hex values from MorphingSphere palette (see colorsFor() in MorphingSphereCore.kt).
 // Listening poles (cool soft blue/purple) and Speaking poles (vivid green/teal).
-private val ListeningPrimary = Color(0xFF597EF2)   // soft blue
-private val ListeningSecondary = Color(0xFFA573F2) // soft purple
-private val SpeakingPrimary = Color(0xFF40EB8C)    // vivid green
+private val ListeningPrimary = RelayRefresh.Electric   // soft blue
+private val ListeningSecondary = RelayRefresh.Purple // soft purple
+private val SpeakingPrimary = RelayRefresh.Green    // vivid green
 private val SpeakingSecondary = Color(0xFF4DD9E0)  // teal
 
 // Three sine layers. Base frequencies in "full-canvas-widths per cycle" units:
@@ -441,7 +442,7 @@ private fun VoiceWaveformIdlePreview() {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color(0xFF0A0A0A)),
+            .background(Color(0xFF0B0B0D)),
     ) {
         VoiceWaveform(
             amplitude = 0.0f,
@@ -463,7 +464,7 @@ private fun VoiceWaveformListeningLowPreview() {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color(0xFF0A0A0A)),
+            .background(Color(0xFF0B0B0D)),
     ) {
         VoiceWaveform(
             amplitude = 0.25f,
@@ -485,7 +486,7 @@ private fun VoiceWaveformListeningPeakPreview() {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color(0xFF0A0A0A)),
+            .background(Color(0xFF0B0B0D)),
     ) {
         VoiceWaveform(
             amplitude = 0.9f,
@@ -507,7 +508,7 @@ private fun VoiceWaveformSpeakingPeakPreview() {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color(0xFF0A0A0A)),
+            .background(Color(0xFF0B0B0D)),
     ) {
         // outputAudioActive = true → audio is audible, so the wave is unfolded.
         // Without it the Speaking state alone renders the folded spinner (see
@@ -533,7 +534,7 @@ private fun VoiceWaveformSpeakingPreparingPreview() {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color(0xFF0A0A0A)),
+            .background(Color(0xFF0B0B0D)),
     ) {
         // Speaking state has arrived but no real playback frame yet
         // (outputAudioActive = false) — the output-start gate holds the folded
@@ -559,7 +560,7 @@ private fun VoiceWaveformThinkingPreview() {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color(0xFF0A0A0A)),
+            .background(Color(0xFF0B0B0D)),
     ) {
         VoiceWaveform(
             amplitude = 0.1f,
@@ -581,7 +582,7 @@ private fun VoiceWaveformErrorPreview() {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color(0xFF0A0A0A)),
+            .background(Color(0xFF0B0B0D)),
     ) {
         VoiceWaveform(
             amplitude = 0.3f,

@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hermesandroid.relay.R
 import com.hermesandroid.relay.ui.theme.appearanceRoundedCornerShape
+import com.hermesandroid.relay.ui.theme.RelayRefresh
 import com.hermesandroid.relay.data.Connection
 import com.hermesandroid.relay.data.EndpointCandidate
 import com.hermesandroid.relay.data.SurfaceSecurityKind
@@ -730,13 +731,13 @@ private fun PreferredChip(label: String) {
     Box(
         modifier = Modifier
             .clip(appearanceRoundedCornerShape(8.dp))
-            .background(Color(0xFFFFA726).copy(alpha = 0.18f))
+            .background(RelayRefresh.Amber.copy(alpha = 0.18f))
             .padding(horizontal = 6.dp, vertical = 2.dp),
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = Color(0xFFB26A00),
+            color = RelayRefresh.Amber,
         )
     }
 }

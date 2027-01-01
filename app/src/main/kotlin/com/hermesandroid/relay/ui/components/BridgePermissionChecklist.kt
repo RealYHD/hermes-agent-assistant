@@ -50,6 +50,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.hermesandroid.relay.R
 import com.hermesandroid.relay.ui.theme.appearanceRoundedCornerShape
+import com.hermesandroid.relay.ui.theme.RelayRefresh
 import com.hermesandroid.relay.viewmodel.BridgePermissionStatus
 
 /**
@@ -415,7 +416,7 @@ private fun PermissionRow(
         // Optional rows that are *not* granted use a neutral tint instead of
         // error red so users don't perceive them as urgent action items.
         val (statusTint, statusDescription) = when {
-            granted -> Color(0xFF4CAF50) to stringResource(R.string.bpc_granted)
+            granted -> RelayRefresh.Green to stringResource(R.string.bpc_granted)
             optional -> MaterialTheme.colorScheme.onSurfaceVariant to stringResource(R.string.bpc_not_granted_optional)
             else -> MaterialTheme.colorScheme.error to stringResource(R.string.bpc_not_granted)
         }

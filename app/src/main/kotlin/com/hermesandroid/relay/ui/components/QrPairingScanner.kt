@@ -70,6 +70,7 @@ import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import com.hermesandroid.relay.data.ApiEndpoint
+import com.hermesandroid.relay.ui.theme.RelayRefresh
 import com.hermesandroid.relay.data.Connection
 import com.hermesandroid.relay.data.DashboardEndpoint
 import com.hermesandroid.relay.data.EndpointCandidate
@@ -1064,8 +1065,8 @@ private fun ScannerCornersOverlay(
     // Vivid Material A400 success green — much more saturated than the
     // generic 500-shade we had before, reads as "lock-on confirmed" instead
     // of "neutral status indicator".
-    val successCore = Color(0xFF00E676)
-    val successGlow = Color(0xFF69F0AE)
+    val successCore = RelayRefresh.Green
+    val successGlow = RelayRefresh.Green.copy(alpha = 0.55f)
 
     // Slow breathing pulse on alpha when idle. Locked state stays solid +
     // gets its own one-shot ramp so the green burst is unmistakable.

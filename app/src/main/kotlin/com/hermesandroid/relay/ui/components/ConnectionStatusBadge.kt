@@ -1,5 +1,7 @@
 package com.hermesandroid.relay.ui.components
 
+import com.hermesandroid.relay.ui.theme.RelayRefresh
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -76,13 +78,13 @@ fun ConnectionStatusBadge(
 
     when (state) {
         BadgeState.Connected -> {
-            dotColor = Color(0xFF4CAF50) // Material green 500
+            dotColor = RelayRefresh.Green // Material green 500
             showPulse = true
             pulseDurationMs = 1500
             statusLabel = "Connected"
         }
         BadgeState.Connecting -> {
-            dotColor = Color(0xFFFFA726) // Material amber/orange 400
+            dotColor = RelayRefresh.Amber // Material amber/orange 400
             showPulse = true
             pulseDurationMs = 800
             statusLabel = "Connecting"
@@ -240,8 +242,8 @@ fun ConnectionStatusRow(
             text = statusText,
             style = MaterialTheme.typography.bodyMedium,
             color = when (state) {
-                BadgeState.Connected -> Color(0xFF4CAF50)
-                BadgeState.Connecting -> Color(0xFFFFA726)
+                BadgeState.Connected -> RelayRefresh.Green
+                BadgeState.Connecting -> RelayRefresh.Amber
                 BadgeState.Probing -> MaterialTheme.colorScheme.onSurfaceVariant
                 BadgeState.Disconnected -> MaterialTheme.colorScheme.error
             },

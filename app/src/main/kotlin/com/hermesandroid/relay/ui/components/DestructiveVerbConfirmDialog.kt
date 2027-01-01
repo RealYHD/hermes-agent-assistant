@@ -107,7 +107,7 @@ fun DestructiveVerbConfirmDialog(
                     Icon(
                         imageVector = Icons.Filled.Warning,
                         contentDescription = null,
-                        tint = Color(0xFFFFA726),
+                        tint = RelayRefresh.Amber,
                     )
                     Text(
                         text = stringResource(R.string.destructive_confirm_title),
@@ -197,7 +197,7 @@ fun DestructiveVerbConfirmDialog(
                         modifier = Modifier.weight(1f),
                         onClick = { onAllow(trustVerb && canTrust) },
                         colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = Color(0xFFE65100),
+                            contentColor = RelayRefresh.Danger,
                         ),
                     ) {
                         Text(stringResource(R.string.destructive_confirm_allow))
@@ -241,7 +241,7 @@ fun BridgeStatusOverlayChip(unattended: Boolean = false) {
     // glance that the agent is permitted to wake the screen and drive
     // the device. Default red dot + "Hermes active" preserves the v0.4
     // appearance for the regular bridge-active path.
-    val dotColor = if (unattended) Color(0xFFFFA000) else Color(0xFFE53935)
+    val dotColor = if (unattended) RelayRefresh.Amber else RelayRefresh.Danger
     val label = if (unattended) stringResource(R.string.destructive_chip_unattended) else stringResource(R.string.destructive_chip_active)
     Box(
         modifier = Modifier

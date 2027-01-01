@@ -206,7 +206,7 @@ fun MorphingSphere(
 @Preview(name = "Idle", showBackground = true, backgroundColor = 0xFF0D0D0D, widthDp = 360, heightDp = 640)
 @Composable
 private fun PreviewIdle() {
-    Box(Modifier.fillMaxSize().background(Color(0xFF0D0D0D))) {
+    Box(Modifier.fillMaxSize().background(Color(0xFF0B0B0D))) {
         MorphingSphere(Modifier.fillMaxSize(), state = SphereState.Idle, fixedTime = 5f, fixedColorPhase = 0.5f)
     }
 }
@@ -214,7 +214,7 @@ private fun PreviewIdle() {
 @Preview(name = "Thinking", showBackground = true, backgroundColor = 0xFF0D0D0D, widthDp = 360, heightDp = 640)
 @Composable
 private fun PreviewThinking() {
-    Box(Modifier.fillMaxSize().background(Color(0xFF0D0D0D))) {
+    Box(Modifier.fillMaxSize().background(Color(0xFF0B0B0D))) {
         MorphingSphere(Modifier.fillMaxSize(), state = SphereState.Thinking, fixedTime = 5f, fixedColorPhase = 1.5f)
     }
 }
@@ -222,7 +222,7 @@ private fun PreviewThinking() {
 @Preview(name = "Streaming", showBackground = true, backgroundColor = 0xFF0D0D0D, widthDp = 360, heightDp = 640)
 @Composable
 private fun PreviewStreaming() {
-    Box(Modifier.fillMaxSize().background(Color(0xFF0D0D0D))) {
+    Box(Modifier.fillMaxSize().background(Color(0xFF0B0B0D))) {
         MorphingSphere(Modifier.fillMaxSize(), state = SphereState.Streaming, fixedTime = 5f, fixedColorPhase = 2.5f)
     }
 }
@@ -230,7 +230,7 @@ private fun PreviewStreaming() {
 @Preview(name = "Error", showBackground = true, backgroundColor = 0xFF0D0D0D, widthDp = 360, heightDp = 640)
 @Composable
 private fun PreviewError() {
-    Box(Modifier.fillMaxSize().background(Color(0xFF0D0D0D))) {
+    Box(Modifier.fillMaxSize().background(Color(0xFF0B0B0D))) {
         MorphingSphere(Modifier.fillMaxSize(), state = SphereState.Error, fixedTime = 5f, fixedColorPhase = 3.0f)
     }
 }
@@ -238,7 +238,7 @@ private fun PreviewError() {
 @Preview(name = "Compact", showBackground = true, backgroundColor = 0xFF0D0D0D, widthDp = 200, heightDp = 200)
 @Composable
 private fun PreviewCompact() {
-    Box(Modifier.size(200.dp).background(Color(0xFF0D0D0D))) {
+    Box(Modifier.size(200.dp).background(Color(0xFF0B0B0D))) {
         MorphingSphere(Modifier.fillMaxSize(), fixedTime = 8f, fixedColorPhase = 2.0f)
     }
 }
@@ -246,7 +246,7 @@ private fun PreviewCompact() {
 @Preview(name = "Listening", showBackground = true, backgroundColor = 0xFF0A0A0A, widthDp = 360, heightDp = 640)
 @Composable
 fun MorphingSphereListeningPreview() {
-    Box(Modifier.fillMaxSize().background(Color(0xFF0A0A0A))) {
+    Box(Modifier.fillMaxSize().background(Color(0xFF0B0B0D))) {
         MorphingSphere(
             modifier = Modifier.fillMaxSize(),
             state = SphereState.Listening,
@@ -261,7 +261,7 @@ fun MorphingSphereListeningPreview() {
 @Preview(name = "Speaking (low)", showBackground = true, backgroundColor = 0xFF0A0A0A, widthDp = 360, heightDp = 640)
 @Composable
 fun MorphingSphereSpeakingLowPreview() {
-    Box(Modifier.fillMaxSize().background(Color(0xFF0A0A0A))) {
+    Box(Modifier.fillMaxSize().background(Color(0xFF0B0B0D))) {
         MorphingSphere(
             modifier = Modifier.fillMaxSize(),
             state = SphereState.Speaking,
@@ -276,7 +276,7 @@ fun MorphingSphereSpeakingLowPreview() {
 @Preview(name = "Speaking (peak)", showBackground = true, backgroundColor = 0xFF0A0A0A, widthDp = 360, heightDp = 640)
 @Composable
 fun MorphingSphereSpeakingPeakPreview() {
-    Box(Modifier.fillMaxSize().background(Color(0xFF0A0A0A))) {
+    Box(Modifier.fillMaxSize().background(Color(0xFF0B0B0D))) {
         MorphingSphere(
             modifier = Modifier.fillMaxSize(),
             state = SphereState.Speaking,

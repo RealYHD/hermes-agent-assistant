@@ -106,6 +106,7 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.res.stringResource
 import com.hermesandroid.relay.R
 import com.hermesandroid.relay.ui.theme.appearanceRoundedCornerShape
+import com.hermesandroid.relay.ui.theme.RelayRefresh
 import com.hermesandroid.relay.auth.AuthState
 import com.hermesandroid.relay.data.Connection
 import com.hermesandroid.relay.data.ConnectionValidation
@@ -3069,7 +3070,7 @@ private fun ReadinessLine(
     neutralWhenFalse: Boolean = false,
 ) {
     val tint = when {
-        ok -> Color(0xFF2E7D32)
+        ok -> RelayRefresh.Green
         neutralWhenFalse -> MaterialTheme.colorScheme.onSurfaceVariant
         else -> MaterialTheme.colorScheme.error
     }
@@ -3821,7 +3822,7 @@ private fun ConfirmStep(
                     val secureLabel = firstSecureLabel ?: stringResource(R.string.cw_role_tailscale)
                     Card(
                         colors = CardDefaults.cardColors(
-                            containerColor = Color(0xFFF9A825).copy(alpha = 0.12f),
+                            containerColor = RelayRefresh.Amber.copy(alpha = 0.12f),
                         ),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -4136,7 +4137,7 @@ private fun EndpointPreviewRow(
                 )
                 SoftPill(
                     text = if (isSecure) stringResource(R.string.cw_secure_label) else stringResource(R.string.cw_plain_label),
-                    fg = if (isSecure) Color(0xFF2E7D32) else Color(0xFFF9A825),
+                    fg = if (isSecure) RelayRefresh.Green else RelayRefresh.Amber,
                 )
                 if (isPreferred) {
                     SoftPill(

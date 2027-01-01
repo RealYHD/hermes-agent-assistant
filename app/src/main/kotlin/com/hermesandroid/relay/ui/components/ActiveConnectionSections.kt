@@ -75,6 +75,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hermesandroid.relay.R
 import com.hermesandroid.relay.ui.theme.appearanceRoundedCornerShape
+import com.hermesandroid.relay.ui.theme.RelayRefresh
 import com.hermesandroid.relay.auth.AuthState
 import com.hermesandroid.relay.data.Connection
 import com.hermesandroid.relay.data.EndpointCandidate
@@ -555,13 +556,13 @@ private fun CapabilityRow(
     onClick: (() -> Unit)? = null,
 ) {
     val dotColor = when (tone) {
-        CapabilityTone.Good -> Color(0xFF4CAF50)
+        CapabilityTone.Good -> RelayRefresh.Green
         CapabilityTone.Info -> MaterialTheme.colorScheme.primary
         CapabilityTone.Warning -> MaterialTheme.colorScheme.error
         CapabilityTone.Neutral -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
     }
     val valueColor = when (tone) {
-        CapabilityTone.Good -> Color(0xFF4CAF50)
+        CapabilityTone.Good -> RelayRefresh.Green
         CapabilityTone.Info -> MaterialTheme.colorScheme.primary
         CapabilityTone.Warning -> MaterialTheme.colorScheme.error
         CapabilityTone.Neutral -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -1007,7 +1008,7 @@ private fun ManualUrlSubsection(
 
         apiVoiceSetupResult?.let { result ->
             val color = if (result.voiceConfigReachable) {
-                Color(0xFF4CAF50)
+                RelayRefresh.Green
             } else {
                 MaterialTheme.colorScheme.error
             }
@@ -1075,7 +1076,7 @@ private fun ManualUrlSubsection(
                 Text(
                     text = reachableRelayVersionText.format(r.version, r.clients, r.sessions, sessionsSuffix),
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF4CAF50),
+                    color = RelayRefresh.Green,
                 )
             }
             is ConnectionViewModel.RelayReachable.Fail -> {

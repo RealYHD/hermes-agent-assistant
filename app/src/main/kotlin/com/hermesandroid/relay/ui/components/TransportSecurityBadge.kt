@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import com.hermesandroid.relay.R
+import com.hermesandroid.relay.ui.theme.RelayRefresh
 import com.hermesandroid.relay.data.ConnectionSecurity
 import com.hermesandroid.relay.data.ConnectionSecurityLevel
 import com.hermesandroid.relay.data.SurfaceSecurityKind
@@ -221,7 +222,7 @@ private data class BadgeAppearance(val label: String, val bg: Color, val fg: Col
 private fun resolveStateAppearance(state: TransportSecurityState): BadgeAppearance {
     return when (state) {
         TransportSecurityState.AllSecure -> {
-            val green = Color(0xFF2E7D32)
+            val green = RelayRefresh.Green
             BadgeAppearance(
                 label = stringResource(R.string.transport_badge_secure_tls),
                 bg = green.copy(alpha = 0.14f),
@@ -230,7 +231,7 @@ private fun resolveStateAppearance(state: TransportSecurityState): BadgeAppearan
         }
         TransportSecurityState.Mixed -> {
             // Amber (not red): secure fallback exists, so this is informational.
-            val amber = Color(0xFFF9A825)
+            val amber = RelayRefresh.Amber
             BadgeAppearance(
                 label = stringResource(R.string.transport_badge_mixed),
                 bg = amber.copy(alpha = 0.16f),
@@ -256,7 +257,7 @@ private fun resolveAppearance(
 ): BadgeAppearance {
     // Secure — green, matches ConnectionStatusBadge connected palette.
     if (isSecure) {
-        val green = Color(0xFF2E7D32)
+        val green = RelayRefresh.Green
         return BadgeAppearance(
             label = stringResource(R.string.transport_badge_secure_tls_short),
             bg = green.copy(alpha = 0.14f),
@@ -275,7 +276,7 @@ private fun resolveAppearance(
 
     return if (hasKnownRole || hasKnownReason) {
         // Amber — we have a specific context to show, UX is informational.
-        val amber = Color(0xFFF9A825)
+        val amber = RelayRefresh.Amber
         BadgeAppearance(
             label = insecureReasonLabel(reason, activeRole),
             bg = amber.copy(alpha = 0.16f),
@@ -318,8 +319,8 @@ private data class ConnSecAppearance(
 
 @Composable
 private fun connSecAppearance(security: ConnectionSecurity): ConnSecAppearance {
-    val green = Color(0xFF2E7D32)
-    val amber = Color(0xFFF9A825)
+    val green = RelayRefresh.Green
+    val amber = RelayRefresh.Amber
     val red = MaterialTheme.colorScheme.error
     return when (security.level) {
         ConnectionSecurityLevel.Tls -> ConnSecAppearance(
@@ -405,8 +406,8 @@ fun SurfaceSecurityGlyph(
     kind: SurfaceSecurityKind,
     modifier: Modifier = Modifier,
 ) {
-    val green = Color(0xFF2E7D32)
-    val amber = Color(0xFFF9A825)
+    val green = RelayRefresh.Green
+    val amber = RelayRefresh.Amber
     val (icon, tint, desc) = when (kind) {
         SurfaceSecurityKind.Tls -> Triple(Icons.Filled.Lock, green, stringResource(R.string.transport_badge_glyph_tls))
         SurfaceSecurityKind.Overlay -> Triple(Icons.Filled.Shield, green, stringResource(R.string.transport_badge_glyph_encrypted))
