@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hermesandroid.relay.R
 import com.hermesandroid.relay.ui.theme.HermesRelayTheme
+import com.hermesandroid.relay.ui.theme.RelayRefresh
 
 @Composable
 fun OnboardingPage(
@@ -107,7 +108,7 @@ private fun FeatureHero(
                 .size(176.dp)
                 .clip(CircleShape)
                 .background(
-                    Color(0xFF7B55F6).copy(alpha = 0.07f)
+                    RelayRefresh.Electric.copy(alpha = 0.07f)
                 ),
             contentAlignment = Alignment.Center
         ) {
@@ -115,7 +116,7 @@ private fun FeatureHero(
                 modifier = Modifier
                     .size(128.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF7B55F6).copy(alpha = 0.10f)),
+                    .background(RelayRefresh.Electric.copy(alpha = 0.10f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Surface(
@@ -132,7 +133,7 @@ private fun FeatureHero(
                             imageVector = icon,
                             contentDescription = null,
                             modifier = Modifier.size(46.dp),
-                            tint = Color(0xFF7B55F6),
+                            tint = RelayRefresh.Electric,
                         )
                     }
                 }

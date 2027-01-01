@@ -83,6 +83,7 @@ import com.hermesandroid.relay.R
 import com.hermesandroid.relay.permissions.AppPermissionStatusProbe
 import com.hermesandroid.relay.ui.components.ConnectionWizard
 import com.hermesandroid.relay.ui.theme.HermesRelayTheme
+import com.hermesandroid.relay.ui.theme.RelayRefresh
 import com.hermesandroid.relay.viewmodel.ConnectionViewModel
 import kotlinx.coroutines.launch
 
@@ -117,7 +118,7 @@ internal fun onboardingNotificationAction(
     }
 }
 
-private val OnboardingAccent = Color(0xFF7B55F6)
+private val OnboardingAccent: Color get() = RelayRefresh.Electric
 
 /**
  * Standard-first onboarding:
@@ -375,7 +376,7 @@ private fun GradientOnboardingButton(
                 .heightIn(min = 52.dp)
                 .background(
                     Brush.horizontalGradient(
-                        listOf(Color(0xFF7047F5), Color(0xFF6446F0)),
+                        listOf(RelayRefresh.Electric, RelayRefresh.ElectricMuted),
                     ),
                 )
                 .padding(horizontal = 22.dp, vertical = 12.dp),
@@ -535,7 +536,7 @@ private fun WelcomeCapabilityRow(
                     .align(Alignment.TopEnd)
                     .size(8.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF57E389)),
+                    .background(RelayRefresh.Green),
             )
         }
         Column(
