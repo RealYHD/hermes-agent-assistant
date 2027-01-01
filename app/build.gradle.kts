@@ -25,12 +25,12 @@ hermesDevAbi?.let { requestedAbi ->
 
 // Rename output artifacts to include the app version. AGP respects
 // `archivesName` for both APK (assemble*) and AAB (bundle*) outputs, so
-// this single line produces `hermes-relay-<version>-<flavor>-<buildType>`
+// this single line produces `hermes-agent-assistant-<version>-<flavor>-<buildType>`
 // filenames across debug, release, and per-flavor variants. The version
 // is pulled from libs.versions.toml so bumping via scripts/bump-version.sh
 // keeps artifact names in sync with no second source of truth.
 base {
-    archivesName.set("hermes-relay-${libs.versions.appVersionName.get()}")
+    archivesName.set("hermes-agent-assistant-${libs.versions.appVersionName.get()}")
 }
 
 android {
