@@ -2447,6 +2447,116 @@ class RelayVoiceClientRoutingTest {
         }
     }
 
+    // --- #904: dashboard voice ticket-mint failures surface as recoverable Results ---
+
+    @Test
+    fun dashboardIngressVoiceOutputTicketMintFailureReturnsFailureResult() = runTest {
+        val ingress = dashboardIngressUrl(lanServer)
+        lanServer.dispatcher = sessionOnlyDispatcher(
+            path = "/api/plugins/hermes-relay/transport/voice/output/session",
+            body = """
+                {
+                  "success": true,
+                  "session_id": "voice-output-ticket-failure-test",
+                  "websocket_path": "/voice/output/session-test",
+                  "provider": "stub",
+                  "model": "local-tone",
+                  "voice": "sine",
+                  "sample_rate": 24000
+                }
+            """.trimIndent(),
+        )
+        val client = RelayVoiceClient(
+            context = context,
+            okHttpClient = httpClient,
+            relayUrlProvider = { ingress },
+            sessionTokenProvider = { "relay-session" },
+            dashboardHttpClientProvider = { httpClient },
+            dashboardIngressWebSocketRequestProvider = { null },
+        )
+
+        val result = client.runVoiceOutput("Ticket mint must not crash") {}
+
+        assertTrue(result.exceptionOrNull()?.message, result.isFailure)
+        val message = result.exceptionOrNull()?.message.orEmpty()
+        assertTrue(message, message.contains("Voice output websocket failed"))
+        assertTrue(message, message.contains("ticket could not be minted"))
+    }
+
+    @Test
+    fun dashboardIngressRealtimeDemoTicketMintFailureReturnsFailureResult() = runTest {
+        val ingress = dashboardIngressUrl(lanServer)
+        lanServer.dispatcher = sessionOnlyDispatcher(
+            path = "/api/plugins/hermes-relay/transport/voice/realtime/session",
+            body = """
+                {
+                  "success": true,
+                  "session_id": "realtime-demo-ticket-failure-test",
+                  "websocket_path": "/voice/realtime/session-test",
+                  "provider": "stub",
+                  "model": "local-tone",
+                  "voice": "sine",
+                  "sample_rate": 24000
+                }
+            """.trimIndent(),
+        )
+        val client = RelayVoiceClient(
+            context = context,
+            okHttpClient = httpClient,
+            relayUrlProvider = { ingress },
+            sessionTokenProvider = { "relay-session" },
+            dashboardHttpClientProvider = { httpClient },
+            dashboardIngressWebSocketRequestProvider = { null },
+        )
+
+        val result = client.runRealtimeDemo(
+            prompt = "Ticket mint must not crash",
+            inputPcm = ByteArray(0),
+        ) { }
+
+        assertTrue(result.exceptionOrNull()?.message, result.isFailure)
+        val message = result.exceptionOrNull()?.message.orEmpty()
+        assertTrue(message, message.contains("Realtime voice websocket failed"))
+        assertTrue(message, message.contains("ticket could not be minted"))
+    }
+
+    @Test
+    fun dashboardIngressRealtimeAgentTicketMintFailureReturnsFailureResult() = runTest {
+        val ingress = dashboardIngressUrl(lanServer)
+        lanServer.dispatcher = sessionOnlyDispatcher(
+            path = "/api/plugins/hermes-relay/transport/voice/realtime-agent/session",
+            body = """
+                {
+                  "success": true,
+                  "session_id": "realtime-agent-ticket-failure-test",
+                  "websocket_path": "/voice/realtime-agent/session-test",
+                  "provider": "xai_realtime",
+                  "model": "grok-voice-latest",
+                  "voice": "leo",
+                  "sample_rate": 24000
+                }
+            """.trimIndent(),
+        )
+        val client = RelayVoiceClient(
+            context = context,
+            okHttpClient = httpClient,
+            relayUrlProvider = { ingress },
+            sessionTokenProvider = { "relay-session" },
+            dashboardHttpClientProvider = { httpClient },
+            dashboardIngressWebSocketRequestProvider = { null },
+        )
+
+        val result = client.runRealtimeAgent(
+            prompt = "Ticket mint must not crash",
+            inputPcm = ByteArray(0),
+        ) { _, _ -> }
+
+        assertTrue(result.exceptionOrNull()?.message, result.isFailure)
+        val message = result.exceptionOrNull()?.message.orEmpty()
+        assertTrue(message, message.contains("Realtime agent websocket failed"))
+        assertTrue(message, message.contains("ticket could not be minted"))
+    }
+
     private fun relayUrl(server: MockWebServer): String =
         "ws://${server.hostName}:${server.port}"
 
