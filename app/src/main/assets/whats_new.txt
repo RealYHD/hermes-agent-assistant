@@ -1,16 +1,11 @@
-v1.20.0 - Reliable chats on Hermes 1.1+
+v1.21.0 - Introducing Hermes Agent Assistant
 
 Summary
-* Sending, editing, regenerating, and switching models now work against the Hermes gateway v1.1.2+ session-authority protocol. Dashboard voice failures recover gracefully, and navigation opens once.
+* The app is renamed to Hermes Agent Assistant. Chat, edit, and model switching against Hermes gateway v1.1.2+ work with the session-authority protocol; releases are sideload-only from the release page.
 
 Highlights
-* Chat reliably with Hermes 1.1+ — Sends, edits, regenerations, and model switches use the gateway's session-authority frames, so messages are no longer refused with invalid_params.
-* Voice connects without crashes — Dashboard voice ticket failures surface a recoverable error and fall back to the standard voice path instead of crashing the app.
-* Navigation opens once — Route intents no longer replay when the activity is re-created, and archived sessions are no longer restored as the last session.
-
-Improved
-* Sideload-first releases — Android releases ship as a sideload APK with checksums from the release page; the Play Store pipeline is removed.
+* Renamed to Hermes Agent Assistant — The launcher label, about screen, notification companion, and accessibility service now read Hermes Agent Assistant. Connections, sessions, and drafts carry over.
 
 Compatibility
 * Requires a Hermes gateway v1.1.2+ for session-authority chat; older gateways keep the pre-authority frame behavior.
-* Standard chat, history, Manage, and Standard Voice continue to work without the optional Hermes-Relay Plugin.
+* Update installs keep all saved connections, profiles, sessions, and drafts.

@@ -2,6 +2,27 @@
  "schema": 3,
  "versions": [
   {
+   "version": "1.21.0",
+   "title": "Introducing Hermes Agent Assistant",
+   "date": "2027-01-01",
+   "summary": "The app is renamed to Hermes Agent Assistant. Chat, edit, and model switching against Hermes gateway v1.1.2+ work with the session-authority protocol; releases are sideload-only from the release page.",
+   "changes": [
+    {
+     "id": "rename-haa",
+     "kind": "improved",
+     "title": "Renamed to Hermes Agent Assistant",
+     "summary": "The launcher label, about screen, notification companion, and accessibility service now read Hermes Agent Assistant. Connections, sessions, and drafts carry over.",
+     "highlight": true
+    }
+   ],
+   "compatibility": [
+    "Requires a Hermes gateway v1.1.2+ for session-authority chat; older gateways keep the pre-authority frame behavior.",
+    "Update installs keep all saved connections, profiles, sessions, and drafts."
+   ],
+   "playNotes": "Renamed to Hermes Agent Assistant. Chat, edit, and model switching work against Hermes gateway v1.1.2+. Sideload-only releases with checksums.",
+   "sections": []
+  },
+  {
    "version": "1.20.0",
    "title": "Reliable chats on Hermes 1.1+",
    "date": "2027-01-01",

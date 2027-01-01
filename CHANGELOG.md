@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Android 1.21.0] - 2027-01-01
+
+### Changed
+
+- App label renamed from "Hermes Dev"/"Hermes-Relay" to **Hermes Agent Assistant** across all shipped locales (launcher, about, notification companion, accessibility service).
+
 ## [Plugin 1.14.2] - 2027-01-01
 
 

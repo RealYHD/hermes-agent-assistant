@@ -1,6 +1,6 @@
 [versions]
-appVersionName = "1.20.0"
-appVersionCode = "61"
+appVersionName = "1.21.0"
+appVersionCode = "62"
 agp = "9.5.3"
 kotlin = "2.5.0"
 compose-bom = "2026.09.00"
