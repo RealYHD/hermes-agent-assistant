@@ -93,26 +93,39 @@ def rewrite_changelog_heading(version: str) -> None:
     if not path.is_file():
         print("  [--] CHANGELOG.md not found; skipping heading normalization")
         return
-    text = path.read_text(encoding="utf-8")
-    match = CHANGELOG_HEADING_RE.search(text)
-    if match is None:
-        if f"## [Plugin {version}]" in text:
-            print(f"  [ok] CHANGELOG.md heading already normalized for {version}")
-            return
-        print("[x] CHANGELOG.md has no auto-generated release heading to normalize", file=sys.stderr)
+    lines = path.read_text(encoding="utf-8").splitlines()
+    idx = next((i for i, line in enumerate(lines) if line.startswith("## [")), None)
+    if idx is None:
+        print("[x] CHANGELOG.md has no release heading to normalize", file=sys.stderr)
         raise SystemExit(1)
-    if match.group(1) != version:
-        print(
-            f"[x] CHANGELOG.md top heading is {match.group(1)}, expected {version}",
-            file=sys.stderr,
-        )
-        raise SystemExit(1)
-    released = match.group(2) or __import__("datetime").date.today().isoformat()
-    updated = CHANGELOG_HEADING_RE.sub(
-        f"## [Plugin {version}] - {released}", text, count=1
+    head = lines[idx]
+    plugin_match = re.match(
+        r"^## \[Plugin (\d+\.\d+\.\d+(?:-[a-zA-Z0-9.]+)?)\] - (\d{4}-\d{2}-\d{2})", head
     )
-    path.write_text(updated, encoding="utf-8")
-    print(f"  [ok] CHANGELOG.md heading -> ## [Plugin {version}]")
+    stock_match = re.match(
+        r"^## \[(\d+\.\d+\.\d+(?:-[a-zA-Z0-9.]+)?)\](?:\([^)]*\))?(?: \((\d{4}-\d{2}-\d{2})\))?",
+        head,
+    )
+    if plugin_match:
+        if plugin_match.group(1) != version:
+            print(
+                f"[x] CHANGELOG.md top heading is {plugin_match.group(1)}, expected {version}",
+                file=sys.stderr,
+            )
+            raise SystemExit(1)
+        print(f"  [ok] CHANGELOG.md heading already normalized for {version}")
+        return
+    if stock_match and stock_match.group(1) == version:
+        released = stock_match.group(2) or __import__("datetime").date.today().isoformat()
+        lines[idx] = f"## [Plugin {version}] - {released}"
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        print(f"  [ok] CHANGELOG.md heading -> ## [Plugin {version}]")
+        return
+    print(
+        f"[x] CHANGELOG.md top heading is not the auto-generated {version} entry",
+        file=sys.stderr,
+    )
+    raise SystemExit(1)
 
 
 def main() -> int:
