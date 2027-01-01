@@ -1,0 +1,55 @@
+name: Semantic Release (Plugin)
+
+# semantic-release lane for the Plugin (server-v*) surface only.
+# The Android (android-v*) and CLI+UI (desktop-v*) tracks are unchanged and
+# keep their own bump scripts / approval workflows. See
+# docs/release/semantic-release.md for how the three tracks coexist.
+#
+# On every push to main this job analyzes conventional commits since the last
+# server-v* tag, syncs the plugin-owned version metadata via
+# scripts/sync-release-version.py, commits it with @semantic-release/git, tags
+# server-v<version>, and creates the GitHub Release notes. The existing
+# tag-triggered .github/workflows/release-plugin.yml then builds and publishes
+# the wheel/sdist artifacts as it always has.
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: semantic-release-plugin
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: semantic-release (Plugin server-v*)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # semantic-release needs full history, all branches and tags to find
+          # the last server-v* release and to analyze the commit range.
+          fetch-depth: 0
+          persist-credentials: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Install release tooling and run semantic-release
+        run: npm ci && npx semantic-release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
