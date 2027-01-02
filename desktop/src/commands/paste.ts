@@ -6,7 +6,8 @@
 // Flow:
 //   1. Read this machine's clipboard (Windows / macOS / Linux — same code
 //      path the chat REPL's `/paste` uses).
-//   2. POST base64 + format to `<relay>/clipboard/inbox` with bearer auth.
+//   2. POST base64 + format to `<relay>/clipboard/inbox` with the stored
+//      session token (`X-Hermes-Relay-Session` + `Authorization: Bearer`).
 //   3. The relay validates magic bytes and writes to `~/.hermes/images/inbox/`.
 //   4. The fork's `hermes_cli/clipboard.py` checks the inbox first when the
 //      user types `/paste` in the TUI, consumes the file (move-and-unlink),
@@ -20,6 +21,7 @@ import { captureClipboardImage } from '../chatAttach.js'
 import { getActiveDesktopRelayUrl } from '../desktopConfig.js'
 import { theme as makeTheme } from '../lib/theme.js'
 import { printUsage, type UsageSpec } from '../lib/usage.js'
+import { relayHttpBase, relaySessionHeaders } from '../relayHttp.js'
 import { getSession, listSessions } from '../remoteSessions.js'
 
 const PASTE_USAGE: UsageSpec = {
@@ -35,10 +37,7 @@ const PASTE_USAGE: UsageSpec = {
 }
 
 function wsToHttp(url: string): string {
-  const trimmed = url.trim()
-  if (trimmed.startsWith('wss://')) return 'https://' + trimmed.slice(6)
-  if (trimmed.startsWith('ws://')) return 'http://' + trimmed.slice(5)
-  return trimmed
+  return relayHttpBase(url)
 }
 
 async function resolveRemoteAndToken(args: ParsedArgs): Promise<{ url: string; token: string }> {
@@ -66,7 +65,7 @@ async function resolveRemoteAndToken(args: ParsedArgs): Promise<{ url: string; t
   } else if (urls.length === 1) {
     url = urls[0]!
   } else if (urls.length === 0) {
-    throw new Error('No paired relays. Run `hermes-relay pair --remote ws://host:port` first.')
+    throw new Error('No paired relays. Run `hermes-relay pair --remote wss://dashboard.example/api/plugins/hermes-relay/transport` first.')
   } else {
     throw new Error(`Multiple paired relays; pass --remote to pick one (${urls.join(', ')}).`)
   }
@@ -121,7 +120,7 @@ export async function stageClipboardImageToInbox(
     res = await fetch(endpoint, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${token}`,
+        ...relaySessionHeaders(token),
         'Content-Type': 'application/json',
         Accept: 'application/json'
       },
@@ -187,7 +186,7 @@ export async function pasteCommand(args: ParsedArgs): Promise<number> {
     res = await fetch(endpoint, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${token}`,
+        ...relaySessionHeaders(token),
         'Content-Type': 'application/json',
         Accept: 'application/json'
       },

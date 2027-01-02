@@ -31,35 +31,45 @@ metadata:
 
 Before answering "no I can't reach your X", run these one-liners via `terminal`:
 
+The relay is in-process under the webapp host — every check below goes to the
+dashboard plugin ingress, not a standalone `:8767` port:
+
 ```bash
+BASE="http://127.0.0.1:9119/api/plugins/hermes-relay"
+
 # Is the relay even alive?
-curl -s -o /dev/null -w "relay: HTTP %{http_code}\n" http://127.0.0.1:8767/health
+curl -s -o /dev/null -w "relay: HTTP %{http_code}\n" "$BASE/transport/health"
+# Hosts that provision a session token need:
+#   -H "X-Hermes-Session-Token: $HERMES_DASHBOARD_SESSION_TOKEN"
+# A 401 means the header is needed.
 
 # Is a desktop client connected? (200=yes, 503=no)
-curl -s -o /dev/null -w "desktop: HTTP %{http_code}\n" http://127.0.0.1:8767/desktop/_ping
+curl -s -o /dev/null -w "desktop: HTTP %{http_code}\n" "$BASE/desktop/_ping"
 
 # Is a phone connected? (parse `connected` field)
-curl -s http://127.0.0.1:8767/bridge/status | head -3
+curl -s "$BASE/bridge/status" | head -3
 
 # Multi-device Android bridge registry (phone + tablet/BOOX, when enabled)
-curl -s http://127.0.0.1:8767/bridge/devices | python3 -m json.tool
+curl -s "$BASE/bridge/devices" | python3 -m json.tool
 ```
 
 If multiple Android devices are connected, verify selectors before reporting success:
 
 ```bash
-curl -s 'http://127.0.0.1:8767/bridge/status?device=phone' | python3 -m json.tool
-curl -s 'http://127.0.0.1:8767/bridge/status?device=boox' | python3 -m json.tool
-curl -s 'http://127.0.0.1:8767/current_app?device=phone' | python3 -m json.tool
-curl -s 'http://127.0.0.1:8767/current_app?device=boox' | python3 -m json.tool
+BASE="http://127.0.0.1:9119/api/plugins/hermes-relay"
+
+curl -s "$BASE/bridge/status?device=phone" | python3 -m json.tool
+curl -s "$BASE/bridge/status?device=boox" | python3 -m json.tool
+curl -s "$BASE/current_app?device=phone" | python3 -m json.tool
+curl -s "$BASE/current_app?device=boox" | python3 -m json.tool
 
 # Change the default target for android_* tools, then smoke-test the default route.
 curl -s -X POST -H 'content-type: application/json' \
-  -d '{"device":"phone"}' http://127.0.0.1:8767/bridge/select-active | python3 -m json.tool
-curl -s http://127.0.0.1:8767/current_app | python3 -m json.tool
+  -d '{"device":"phone"}' "$BASE/bridge/select-active" | python3 -m json.tool
+curl -s "$BASE/current_app" | python3 -m json.tool
 curl -s -X POST -H 'content-type: application/json' \
-  -d '{"device":"boox"}' http://127.0.0.1:8767/bridge/select-active | python3 -m json.tool
-curl -s http://127.0.0.1:8767/current_app | python3 -m json.tool
+  -d '{"device":"boox"}' "$BASE/bridge/select-active" | python3 -m json.tool
+curl -s "$BASE/current_app" | python3 -m json.tool
 ```
 
 Expected aliases include `phone`/`pixel`/`fold` for Pixel-style phones and `boox`/`note`/`notemax`/`tablet` for BOOX NoteMax-style devices. If a device is listed in `/sessions` but not `/bridge/devices`, it is paired but currently offline/asleep; have the user wake/open Hermes Relay on that device and re-check.
@@ -77,12 +87,12 @@ Invoke this skill when any of the following happens:
 - Before attempting a sequence of bridge tool calls (`android_tap`, `android_type`, `android_screenshot`, etc.) to confirm the phone is reachable and has the permissions those calls need.
 - Debugging why a bridge call failed — status shows whether the problem is "phone offline", "permission missing", or "safety rail blocked it".
 
-Do NOT use this skill to start or install the relay server itself — that is a prerequisite. Reference `hermes relay start`.
+Do NOT use this skill to start the relay — that is a prerequisite. The relay runs in-process under the webapp host; start the webapp (`hermes dashboard` or the gateway) instead. `hermes relay start` is retired and only prints *in-process, served by the webapp*.
 
 ## Prerequisites
 
 1. **Hermes-Relay plugin installed and enabled.** Verify with `hermes plugins show hermes-relay`. If it is missing, run `hermes plugins install Codename-11/hermes-relay/plugin --enable`. The standalone `python -m plugin.status` fallback additionally requires the full `install.sh` editable-package path.
-2. **Relay server running** on `RELAY_HOST:RELAY_PORT` (default `0.0.0.0:8767`). Without a live relay, this skill exits with code `1` and a "relay unreachable" error.
+2. **Webapp running with the plugin enabled** — the relay is served in-process under `/api/plugins/hermes-relay`, so there is no `RELAY_HOST:RELAY_PORT` to reach. Without a live plugin ingress, this skill exits with code `1` and a "relay unreachable" error.
 3. **Phone has connected at least once** since the last relay restart. The relay tracks live phone-*connection* state in memory, so a restart clears that presence — the phone **reconnects** automatically (its paired session persists across restart, so no re-pair is needed). Until then, status returns "no phone connected" with exit code `2`.
 
 ## Procedure
@@ -107,21 +117,21 @@ Do NOT use this skill to start or install the relay server itself — that is a 
 
 2. **Useful flags** (pass only when needed, not by default):
    - `--json` — emit raw JSON instead of the pretty text block. Use when piping to `jq` or when the agent wants to inspect specific fields programmatically.
-   - `--port <n>` — override the relay port if it's not on the default 8767.
+   - `--port <n>` — override the dashboard port if the webapp is not on the default `9119`.
 
 3. **Show the output verbatim.** For the pretty block, pass the whole thing back to the user as a code block so the alignment is preserved. For JSON mode, summarize the interesting fields in plain language rather than dumping raw JSON to the user.
 
 4. **Interpret the exit code.**
    - `0` — success, phone is connected. The output is the full status block.
-   - `1` — relay unreachable. The relay isn't running on 127.0.0.1:8767 (or the overridden port). Tell the user: "The relay isn't responding on loopback — check that `hermes-relay.service` is up with `systemctl --user status hermes-relay`, or start it manually with `python -m plugin.relay --no-ssl`."
+   - `1` — relay unreachable. The webapp isn't serving the plugin ingress. Tell the user: "The relay isn't responding — start the webapp (`hermes dashboard` or the gateway) and check `journalctl --user -u hermes-dashboard -f`. The relay runs in-process; there is no `hermes-relay.service` unit." 
    - `2` — relay is up but no phone has connected since the last relay restart. Tell the user: "Your phone isn't currently paired to this relay. Run `/hermes-relay-pair` to mint a fresh QR and scan it with the Hermes-Relay app."
 
 ## Pitfalls
 
-- **Relay not running.** `status` prints `[error] Cannot reach hermes-relay on 127.0.0.1:8767` to stderr and exits `1`. Fix: start the relay first (`systemctl --user start hermes-relay` or `python -m plugin.relay --no-ssl`) and re-run.
+- **Relay not running.** `status` prints a "cannot reach hermes-relay" error to stderr and exits `1`. Fix: start the webapp (`hermes dashboard` or the gateway) so the in-process relay comes up with it, then re-run. Check `curl -fsS http://127.0.0.1:9119/api/plugins/hermes-relay/transport/health` (add `-H "X-Hermes-Session-Token: $HERMES_DASHBOARD_SESSION_TOKEN"` if you get a `401`) and tail logs with `journalctl --user -u hermes-dashboard -f`.
 - **Plugin not installed.** If `hermes plugins show hermes-relay` fails, run `hermes plugins install Codename-11/hermes-relay/plugin --enable`. Use `install.sh` when the host also needs the relay service, editable package, and shell shims.
 - **Wrong venv.** If `hermes` CLI is global but plugin is in the Hermes venv, `python -m plugin.status` may resolve to the wrong Python. Call the venv Python explicitly: `~/.hermes/hermes-agent/venv/bin/python -m plugin.status`.
-- **Phone shows as disconnected immediately after a relay restart.** Expected — the relay holds phone state in memory and wipes it on restart. The phone reconnects automatically on its next ping cycle (within ~30s). If it doesn't, check the phone side: the session token may need re-pairing via `/hermes-relay-pair`.
+- **Phone shows as disconnected immediately after a webapp restart.** Expected — the relay holds phone state in memory and wipes it when the host process restarts. The phone reconnects automatically on its next ping cycle (within ~30s). If it doesn't, check the phone side: the session token may need re-pairing via `/hermes-relay-pair`.
 - **`bridge.accessibility_granted = false` but everything else looks fine.** The user has opened the Android app but not yet granted the Hermes-Relay accessibility service. Tell them: "Open Hermes-Relay → Bridge screen → the permission checklist will have Accessibility as the top row. Tap it to open Android Settings → Installed services → Hermes-Relay and flip the switch."
 - **`bridge.master_enabled = false`.** Even with all four permissions granted, the in-app master toggle on the Bridge screen is off. Bridge tools will be soft-blocked. Tell them: "Your bridge master toggle is disabled — open the Bridge screen in the app and flip the 'Allow Agent Control' switch."
 

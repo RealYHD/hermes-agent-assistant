@@ -125,7 +125,7 @@ The router heartbeats `desktop.status` every 30 s, advertising the full handler-
 1. You pair + connect via `hermes-relay` (bare = shell/TUI mode by default) or `hermes-relay chat`.
 2. On connect, the CLI's `DesktopToolRouter` attaches to the relay's `desktop` channel and heartbeats every 30 s with the list of advertised tools.
 3. Hermes's Python-side `desktop_tool.py` handlers register with `tools.registry` (same pattern as `android_tool.py`) — the agent sees `desktop_read_file` as just another tool.
-4. When the agent calls a `desktop_*` tool, the Python handler HTTP-POSTs to `localhost:8767/desktop/<tool_name>` on the host.
+4. When the agent calls a `desktop_*` tool, the Python handler HTTP-POSTs to the in-process relay at `localhost:9119/api/plugins/hermes-relay/desktop/<tool_name>` on the host.
 5. The relay's `desktop` channel forwards the call over WSS to the connected CLI.
 6. The CLI's `DesktopToolRouter` dispatches to an in-process handler (`fs.ts`, `terminal.ts`, `powershell.ts`, `process.ts`, `jobs.ts`, `transfer.ts`, `search.ts`, `clipboard.ts`, `screenshot.ts`, `editor.ts`).
 7. The handler runs on **your** machine, returns the result, and the response bubbles back: CLI → relay → Python → Hermes → agent.
@@ -321,7 +321,7 @@ If the agent says "desktop_terminal is not available" or calls time out immediat
 
 ```bash
 # On the server, verify the channel sees your client
-ssh you@<host> curl -s "http://127.0.0.1:8767/desktop/_ping?tool=desktop_terminal"
+ssh you@<host> curl -s "http://127.0.0.1:9119/api/plugins/hermes-relay/desktop/_ping?tool=desktop_terminal"
 ```
 
 Expected (the default-advertised set — `desktop_computer_*` appears only when desktop use is persistently enabled or a one-process override is active):

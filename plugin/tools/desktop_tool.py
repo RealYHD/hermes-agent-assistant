@@ -49,12 +49,20 @@ Tools registered (Phase B + remote-PC ergonomics, alpha.7):
 
 Architecture mirrors ``android_tool.py``:
 
-    Tools ──HTTP──> Unified Relay (127.0.0.1:8767) ──WSS desktop channel──> Desktop CLI
+    Tools ──HTTP──> webapp host (127.0.0.1:9119/api/plugins/hermes-relay)
+                       └──WSS desktop channel──> Desktop CLI
 
-Each handler POSTs to ``/desktop/<tool_name>`` on the relay. The relay
-forwards a ``desktop.command`` envelope to the connected desktop client
-(see ``plugin/relay/channels/desktop.py``), awaits a ``desktop.response``,
-and returns the structured result.
+(Option A: the standalone ``:8767`` listener is retired; the default base is
+the webapp's loopback plugin prefix, and route-first dispatch is the preferred
+path — see the dispatch seam below.)
+
+Each handler POSTs to ``/desktop/<tool_name>`` on the relay (legacy direct
+path). The relay forwards a ``desktop.command`` envelope to the connected
+desktop client (see ``plugin/relay/channels/desktop.py``), awaits a
+``desktop.response``, and returns the structured result. When the session has
+a declared device route, the same payload travels as one ``device.exec``
+request pinned to the declaring connection instead (authorize → exec →
+release, mirroring ``tools/user_device/dispatch.py``).
 
 ``check_fn`` shares a short-lived ``/desktop/health`` snapshot across the
 Desktop toolset. Availability matches the relay's multi-client advertisement
@@ -79,6 +87,27 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 import requests
+
+try:
+    from .android_tool import (
+        BridgeDeviceError,
+        DeviceRefused,
+        _default_bridge_url,
+        _has_declared_route,
+        device_route_for_call,
+        open_device_scope,
+        scope_exec,
+    )
+except ImportError:  # pragma: no cover - direct-script fallback
+    from android_tool import (  # type: ignore[no-redef,import-not-found]
+        BridgeDeviceError,
+        DeviceRefused,
+        _default_bridge_url,
+        _has_declared_route,
+        device_route_for_call,
+        open_device_scope,
+        scope_exec,
+    )
 
 
 @dataclass(frozen=True)
@@ -123,8 +152,11 @@ def _trusted_call_context(kwargs: dict[str, Any]) -> dict[str, str]:
 
 
 def _relay_url() -> str:
-    """URL of the unified relay. Defaults to its IPv4 loopback listener."""
-    return os.getenv("DESKTOP_RELAY_URL", "http://127.0.0.1:8767")
+    """URL of the relay. Option A default: the webapp host's loopback plugin
+    prefix (the standalone ``:8767`` listener is retired). ``DESKTOP_RELAY_URL``
+    still wins whenever set."""
+    explicit = os.getenv("DESKTOP_RELAY_URL", "").strip()
+    return explicit.rstrip("/") if explicit else _default_bridge_url()
 
 
 def _relay_token() -> Optional[str]:
@@ -144,6 +176,20 @@ def _auth_headers() -> dict:
     return {}
 
 
+def _scope_post(path: str, payload: dict, timeout: Optional[float]) -> Optional[dict]:
+    """Route-first: one desktop action as a ``device.exec`` under the active
+    device scope. ``None`` when no scope is active (→ legacy direct path);
+    device-channel failures become the legacy ``{"error": …}`` envelope so
+    every desktop tool keeps its JSON-string return shape."""
+    tool_name = path.rsplit("/", 1)[-1] or "desktop_tool"
+    try:
+        return scope_exec(
+            tool_name, payload, timeout=timeout if timeout is not None else _timeout()
+        )
+    except BridgeDeviceError as exc:
+        return {"error": str(exc)}
+
+
 def _post(path: str, payload: dict, *, timeout: Optional[float] = None) -> dict:
     """POST ``payload`` to ``<relay>/desktop/<path>`` and return the JSON body.
 
@@ -151,6 +197,9 @@ def _post(path: str, payload: dict, *, timeout: Optional[float] = None) -> dict:
     so the tool handlers can always return JSON to Hermes.
     """
     payload = dict(payload)
+    scope_data = _scope_post(path, payload, timeout)
+    if scope_data is not None:
+        return scope_data
     target = _DESKTOP_TARGET.get()
     if target is not None:
         if target.device:
@@ -347,15 +396,34 @@ def _availability() -> _DesktopAvailability:
     return snapshot
 
 
-def _check_tool(tool_name: str) -> bool:
-    """Match DesktopHandler.has_client_for across every connected client."""
-    snapshot = _availability()
-    if not snapshot.reachable or not snapshot.valid or not snapshot.connected:
+def _declared_route_available() -> bool:
+    """In-process: a live relay connection has declared an execution-enabled
+    device (Option A) — the route-first lane needs no health probe."""
+    try:
+        from ..relay.core import current_core
+
+        core = current_core()
+    except Exception:  # noqa: BLE001 - bare/standalone environment
         return False
-    return any(tool_name in tools for tools in snapshot.client_toolsets) or (
-        not tool_name.startswith("desktop_computer_")
-        and any(not tools for tools in snapshot.client_toolsets)
-    )
+    return core is not None and _has_declared_route(core)
+
+
+def _check_tool(tool_name: str) -> bool:
+    """Match DesktopHandler.has_client_for across every connected client.
+
+    Declaration-aware (Option A): when the legacy ``/desktop/health`` probe
+    cannot confirm a client (stale override, probe down) but a live relay
+    connection has declared an execution-enabled device, the route-first lane
+    is still callable and the tools stay available.
+    """
+    snapshot = _availability()
+    if snapshot.reachable and snapshot.valid and snapshot.connected:
+        if any(tool_name in tools for tools in snapshot.client_toolsets) or (
+            not tool_name.startswith("desktop_computer_")
+            and any(not tools for tools in snapshot.client_toolsets)
+        ):
+            return True
+    return _declared_route_available()
 
 
 def _check_relay() -> bool:
@@ -1563,28 +1631,61 @@ _HANDLERS: dict[str, Any] = {
 }
 
 
-def _targeted_handler(handler: Any) -> Any:
-    """Consume the relay-only device selector before calling a tool function."""
+def _targeted_handler(tool_name: str, handler: Any) -> Any:
+    """Route-first dispatch seam for one desktop tool.
 
+    Mirrors ``tools/user_device/dispatch.py`` / ``android_tool``: strip the
+    relay-only selectors first (identity is never model-owned), then decide
+    the path from TRUSTED executor context (``session_id``/``task_id``):
+
+    * ``device`` omitted  → route-first: a session's declared route wins,
+      else the legacy direct path;
+    * ``device="agent"``  → always the legacy direct path;
+    * ``device="user"``   → the declared route is REQUIRED (refusal when
+      none, never a silent fallback);
+    * any other ``device`` / an explicit ``device_id`` → the relay's own
+      multi-device selector → legacy direct path.
+
+    A chosen route authorizes once (reusing the chat's session grant), runs
+    the tool under the device scope — its ``_post`` becomes one
+    ``device.exec`` pinned to the declaring connection — then releases a
+    once-grant.
+    """
     def invoke(args: dict[str, Any], **kwargs: Any) -> Any:
         call_args = dict(args)
         has_device_id = "device_id" in call_args
         device_id = call_args.pop("device_id", None)
         device = call_args.pop("device", None)
-        target = _DesktopTarget(
-            device=str(device).strip() if device else None,
-            device_id=device_id,
-            has_device_id=has_device_id,
-        )
         # Identity is never a model-owned argument. Drop every reserved shape
         # before dispatch, then obtain authoritative context from Hermes'
         # executor kwargs instead.
         call_args.pop("control_session", None)
         call_args.pop("control_context", None)
+        if has_device_id and device_id is not None:
+            route, refusal = None, None  # exact relay selector → legacy path
+        else:
+            route, refusal = device_route_for_call(device, kwargs, tool=tool_name)
+        if refusal is not None:
+            return json.dumps({"error": refusal})
+        # "agent"/"user" name the seam's path decision, never a relay selector.
+        legacy_selector = str(device).strip() if device else None
+        if legacy_selector in {"agent", "user"}:
+            legacy_selector = None
+        target = _DesktopTarget(
+            device=legacy_selector if route is None else None,
+            device_id=device_id,
+            has_device_id=has_device_id,
+        )
         token = _DESKTOP_TARGET.set(target)
         context_token = _DESKTOP_CALL_CONTEXT.set(_trusted_call_context(kwargs))
         try:
-            return handler(call_args, **kwargs)
+            if route is None:
+                return handler(call_args, **kwargs)
+            try:
+                with open_device_scope(route, tool_name, call_args):
+                    return handler(call_args, **kwargs)
+            except DeviceRefused as refused:
+                return json.dumps({"error": refused.message})
         finally:
             _DESKTOP_CALL_CONTEXT.reset(context_token)
             _DESKTOP_TARGET.reset(token)
@@ -1594,13 +1695,17 @@ def _targeted_handler(handler: Any) -> Any:
 
 for _tool_name, _handler in list(_HANDLERS.items()):
     if _tool_name != "desktop_health":
-        _HANDLERS[_tool_name] = _targeted_handler(_handler)
+        _HANDLERS[_tool_name] = _targeted_handler(_tool_name, _handler)
 
 _DEVICE_SELECTOR_SCHEMA = {
     "type": "string",
     "description": (
-        "Target desktop device_id or unambiguous device/host name. Required when "
-        "more than one desktop daemon is connected; use desktop_health to list clients."
+        "Device target for this call. Omit for route-first dispatch (the "
+        "session's declared device when one is connected, else the relay's "
+        "direct path to the default client); \"agent\" forces the direct "
+        "path; \"user\" requires the session's declared device. When more "
+        "than one desktop daemon is connected, pass its device_id or "
+        "unambiguous device/host name (desktop_health lists clients)."
     ),
 }
 _TOOL_CAPABILITIES = {

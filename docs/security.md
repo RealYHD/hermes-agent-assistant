@@ -50,7 +50,7 @@ instead of expanding authority or preventing chat.
 ## Known Limitations
 
 ### Plaintext `ws://` legs are possible
-The relay can run without TLS (`hermes relay start --no-ssl`), in which case connections use `ws://` (plaintext) instead of `wss://` (TLS). On a plaintext leg:
+The relay rides the Dashboard's origin, so a plaintext `http`/`ws://` Dashboard candidate — for example a trusted-LAN `:9119` route — means relay connections use `ws://` (plaintext) instead of `wss://` (TLS). On a plaintext leg:
 - Commands, screen content, and screenshots travel unencrypted
 - Anyone on the network path between phone and server can intercept traffic
 

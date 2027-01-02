@@ -232,10 +232,10 @@ the full backward-compatible wire format.
 mint again with **Auto**. Dashboard commonly listens locally on `:9119`; the
 recommended Tailscale route is dedicated external HTTPS `:10443` → local
 `:9119`. Old `:443`/`:9119` routes remain explicit migration compatibility.
-Port `:8642` is the optional Direct API. The Relay process may still listen
-internally on `:8767`, but that direct port is legacy pairing compatibility and
-is not advertised in new QRs. Re-pair old clients before explicitly disabling
-a served `:8767` route.
+Port `:8642` is the optional Direct API. There is no internal Relay listener:
+the relay runs in-process under `/api/plugins/hermes-relay`, and the legacy
+direct `:8767` publication is retired — `install.sh` revokes it and it never
+appears in new QRs.
 
 <!-- TODO: replace with real screenshot — PairDialog with QR and override fields expanded -->
 
@@ -289,14 +289,20 @@ Polls every 15 seconds.
 The plugin has three layers:
 
 1. **Frontend** — a pre-built React IIFE at `plugin/dashboard/dist/index.js` (about 110 KB minified), loaded verbatim by the dashboard shell. Source lives in `plugin/dashboard/src/` and is bundled with esbuild. Uses the dashboard's `window.__HERMES_PLUGIN_SDK__` global for React + Nous primitives — no bundled React, no external HTTP library.
-2. **Backend proxy** — a FastAPI router at `plugin/dashboard/plugin_api.py` mounted at `/api/plugins/hermes-relay/*` inside the gateway process. Forwards five routes (`/overview`, `/sessions`, `/bridge-activity`, `/media`, `/push`) to the relay at `http://127.0.0.1:{HERMES_RELAY_PORT}` via `httpx.AsyncClient` with a 5-second timeout. Translates relay connect-errors / timeouts / 5xx into `HTTP 502` with a human-readable detail so the UI can show "relay unreachable".
-3. **Relay** — three new loopback-gated HTTP routes (`/bridge/activity`, `/media/inspect`, `/relay/info`) plus a loopback-exempt branch on the existing `/sessions`. Both the plugin backend and the relay are localhost-bound, so no bearer is minted and no new credentials are introduced.
+2. **Backend routes** — a FastAPI router at `plugin/dashboard/plugin_api.py` mounted at `/api/plugins/hermes-relay/*` inside the gateway process. It serves five management routes (`/overview`, `/sessions`, `/bridge-activity`, `/media`, `/push`) by calling the relay **in the same process** — there is no `httpx` hop and no separate relay port. Relay 5xx still becomes `HTTP 502` with a human-readable detail so the UI can show "relay unreachable".
+3. **Relay** — its own router is mounted under the same prefix, serving the loopback-gated routes (`/bridge/activity`, `/media/inspect`, `/relay/info`) plus a loopback-exempt branch on the existing `/sessions`. Everything runs inside the gateway process, so no bearer is minted and no new credentials are introduced.
 
 For the full wire-shape of each route (query params, response schemas, redaction rules, loopback guards), see the [Relay Server reference](https://github.com/Codename-11/hermes-relay/blob/main/docs/relay-server.md) and [ADR 19](https://github.com/Codename-11/hermes-relay/blob/main/docs/decisions.md) in the repo.
 
 ## Troubleshooting
 
-**"Relay unreachable at 127.0.0.1:8767" on every tab.** The gateway can't see your relay process. Check `systemctl --user status hermes-relay` on the server; if the unit is inactive, `systemctl --user restart hermes-relay`. If you run the relay manually, confirm it's bound to `127.0.0.1:8767` and hasn't moved to a different port (override via `HERMES_RELAY_PORT` — the plugin reads this at import time).
+**"Relay unreachable" on every tab.** The relay is in-process, so this means
+the webapp is down or the plugin is disabled. Check
+`systemctl --user status hermes-gateway` (or `hermes-dashboard`) on the server
+and tail logs with `journalctl --user -u hermes-dashboard -f`; confirm
+`curl -fsS http://127.0.0.1:9119/api/plugins/hermes-relay/transport/health`
+returns `200` (add `-H "X-Hermes-Session-Token: $HERMES_DASHBOARD_SESSION_TOKEN"`
+if you get a `401`), then restart the webapp and refresh the tab.
 
 **No "Hermes-Relay" tab appears after gateway restart.** Confirm the unified plugin is
 enabled with `hermes plugins list`, then re-run
@@ -312,7 +318,7 @@ plugin-load errors if the manifest is installed but the page is absent.
 
 **Revoke button fails silently.** Revoke is live as of the dashboard plugin release — `DELETE /api/plugins/hermes-relay/sessions/{prefix}` is proxied to the relay. If the click confirm fires but the list doesn't update, open the browser devtools network tab and re-click: a 502 means the relay itself is unreachable (see the "Relay unreachable" item above), a 404 means the token prefix is already gone (the list auto-reloaded between the button render and your click), and a 403 means the proxy is seeing a non-loopback caller (hermes-agent's dashboard shouldn't ever hit this — check `journalctl --user -u hermes-gateway -f` for the origin).
 
-**Pair dialog mints a QR that won't pair.** Verify the host/port in the override panel: the top-level Host/Port are for the **Hermes API server** (default `:8642`), not the relay (`:8767`). If you entered the relay port in the override, the phone tries to reach the API at the relay's address and bails silently. Reset the overrides (clear the fields and click Pair new device again) and confirm the auto-detected defaults point at your actual API server.
+**Pair dialog mints a QR that won't pair.** Verify the host/port in the override panel: the top-level Host/Port are for the **Hermes API server** (default `:8642`), not the relay — the relay has no port and rides the Dashboard origin. If you entered a stale relay port in the override, the phone tries to reach the API at that address and bails silently. Reset the overrides (clear the fields and click Pair new device again) and confirm the auto-detected defaults point at your actual API server.
 
 ## Security Notes
 

@@ -35,6 +35,7 @@ import { renderVoicePage } from './voicePage.js'
 import type { GatewayClient } from './gatewayClient.js'
 import type { GatewayEvent, PromptSubmitResponse } from './gatewayTypes.js'
 import { rpcErrorMessage } from './lib/rpc.js'
+import { relayHttpBase, relaySessionHeaders } from './relayHttp.js'
 import { PROMPT_SUBMIT_REQUEST_TIMEOUT_MS } from './transport/RelayTransport.js'
 
 // Idle-progress watchdog, NOT a hard turn cap: re-armed on every gateway
@@ -44,9 +45,9 @@ import { PROMPT_SUBMIT_REQUEST_TIMEOUT_MS } from './transport/RelayTransport.js'
 const TURN_IDLE_TIMEOUT_MS = 5 * 60_000
 
 export interface VoiceServerOptions {
-  /** Relay bearer token. Used as `Authorization: Bearer <token>` on voice routes. */
+  /** Relay session token — sent as `X-Hermes-Relay-Session` + `Authorization: Bearer` on voice routes. */
   token: string
-  /** Relay base URL — `ws(s)://host:port`. Converted to http(s) for the voice routes. */
+  /** Relay base URL — `ws(s)://…`. Converted to http(s) for the voice routes. */
   relayUrl: string
   /** Gateway client, already-connected and ready (caller awaited `gateway.ready`). */
   gateway: GatewayClient
@@ -321,7 +322,7 @@ async function handleSynthesize(req: IncomingMessage, res: ServerResponse, ctx: 
   const ttsRes = await fetch(`${ctx.httpBase}/voice/synthesize`, {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${ctx.opts.token}`,
+      ...relaySessionHeaders(ctx.opts.token),
       'Content-Type': 'application/json',
       Accept: 'audio/mpeg'
     },
@@ -358,7 +359,7 @@ async function transcribeOnRelay(opts: {
 
   const sttRes = await fetch(`${opts.httpBase}/voice/transcribe`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${opts.token}`, Accept: 'application/json' },
+    headers: { ...relaySessionHeaders(opts.token), Accept: 'application/json' },
     body: form,
     signal: opts.signal
   })
@@ -402,10 +403,7 @@ async function safeText(res: Response): Promise<string> {
 }
 
 function wsToHttp(url: string): string {
-  const trimmed = url.trim()
-  if (trimmed.startsWith('wss://')) return 'https://' + trimmed.slice('wss://'.length)
-  if (trimmed.startsWith('ws://')) return 'http://' + trimmed.slice('ws://'.length)
-  return trimmed
+  return relayHttpBase(url)
 }
 
 function extFor(mime: string): string {

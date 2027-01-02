@@ -10,7 +10,7 @@ Hermes-Relay now treats connection auth as three related but separate contexts:
 
 - **Dashboard sign-in** (`:9119`) — upstream-preferred remote identity for the vanilla dashboard/desktop path. Current gateways use a native bearer when `native_pkce` is advertised; compatibility gateways use exact-origin cookies. Both mint short-lived `/api/ws` tickets for Chat, sessions, Manage, and standard voice. Android supports username/password and redirect providers such as Nous/OIDC for this surface.
 - **Direct API connection** (`:8642`) — OpenAI-compatible chat, sessions, and portable API calls for API-only/headless compatibility. If the Hermes API server is configured with `API_SERVER_KEY`, Android stores that bearer key only for Direct API paths.
-- **Pairing** (`:8767`) — Relay grants for Terminal, Bridge, proactive Threads, Relay sessions, media inspection/enhancements, and profile memory file editing. Pairing is not required for vanilla Dashboard/API use, but it is required for Relay tools.
+- **Pairing** (Dashboard plugin ingress `/api/plugins/hermes-relay`) — Relay grants for Terminal, Bridge, proactive Threads, Relay sessions, media inspection/enhancements, and profile memory file editing. Pairing is not required for vanilla Dashboard/API use, but it is required for Relay tools.
 
 **Chat** is the home screen. **Manage** is reached from **Settings → Hermes management**, **Media** sits with the standard Hermes settings, and **Terminal** and **Bridge** live under **Settings → Relay tools** (and deep links); Manage and Bridge each keep a back arrow to Chat. Unpaired devices see a clear **Requires pairing** / **Pair to unlock** gate before those Relay-only screens load.
 
@@ -182,23 +182,27 @@ The relay server is a **separate service** (canonically at `plugin/relay/` with 
 **Quick start:**
 
 ```bash
-# If you installed the hermes-relay plugin:
-hermes relay start --no-ssl
+# Start the webapp — the relay comes up with it, in-process:
+hermes dashboard
 
-# Or directly from a repo checkout:
-python -m plugin.relay --no-ssl
+# Confirm the plugin ingress:
+curl -fsS http://127.0.0.1:9119/api/plugins/hermes-relay/transport/health
 ```
 
-`RELAY_HOST` and `RELAY_PORT` are read by **both** the relay server itself and the pair command (`hermes pair` / `/hermes-relay-pair`; `hermes-pair` remains a compatibility shim) — the pair command uses them to locate the local relay when pre-registering a pairing code, so if you run the relay on a non-default port, make sure the same values are in the environment when you invoke pairing.
+There is no standalone relay process: `hermes relay start` is retired and only
+prints *in-process, served by the webapp*. Logs:
+`journalctl --user -u hermes-dashboard -f`.
+
+Pairing (`hermes pair` / `/hermes-relay-pair`; `hermes-pair` remains a compatibility shim) reaches the relay through the dashboard plugin ingress at `127.0.0.1:9119/api/plugins/hermes-relay` — there is no relay port to configure. If your Dashboard runs somewhere other than `9119`, point pairing at that origin.
 
 **Environment variables:**
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `RELAY_HOST` | `0.0.0.0` | Bind address (relay) / relay host used by the pair command |
-| `RELAY_PORT` | `8767` | Listen port (relay) / relay port probed by the pair command |
-| `RELAY_SSL_CERT` | — | TLS certificate path |
-| `RELAY_SSL_KEY` | — | TLS private key path |
+| `RELAY_HOST` | `0.0.0.0` | **Legacy** — bind address of the retired standalone listener |
+| `RELAY_PORT` | `8767` | **Legacy** — listen port of the retired standalone listener; the relay has no port of its own |
+| `RELAY_SSL_CERT` | — | **Legacy** — TLS now belongs to the Dashboard ingress |
+| `RELAY_SSL_KEY` | — | **Legacy** — TLS now belongs to the Dashboard ingress |
 | `RELAY_WEBAPI_URL` | `http://localhost:8642` | Hermes API Server URL |
 | `RELAY_HERMES_CONFIG` | `~/.hermes/config.yaml` | Hermes config (for profile loading) |
 | `RELAY_LOG_LEVEL` | `INFO` | Logging level |
@@ -246,7 +250,7 @@ Name changes apply after the next gateway restart. The underlying channel id sta
 
 If you run multiple Hermes **profiles** (agents), two things are easy to conflate:
 
-- **You pair once.** The relay is a single shared service (`:8767`) with one pairing store. A device pairs with the relay, not with a profile — chat, bridge, terminal, and voice all ride that one relay regardless of which agent you talk to.
+- **You pair once.** The relay is a single shared in-process component with one pairing store. A device pairs with the relay, not with a profile — chat, bridge, terminal, and voice all ride that one relay regardless of which agent you talk to.
 - **The plugin is installed once, enabled per profile.** The plugin *code* lives at a single global path (`~/.hermes/plugins/hermes-relay`). But each profile's `config.yaml` has its own `plugins.enabled` list, so an agent only sees the relay's tools (and can proactively message the phone) if *its* profile enables `hermes-relay`.
 
 So a multi-agent host never re-pairs, but may want the plugin enabled for every agent. Check and fix that in one step:
@@ -326,4 +330,4 @@ The app permits cleartext at the Android network-security layer so LAN, emulator
 For remote access, prefer `hermes-relay-tailscale enable`, which maps dedicated
 tailnet HTTPS `:10443` to local Dashboard `:9119` and its same-origin Relay
 ingress without colliding with a reverse proxy on `:443`. Direct API on
-`:8642` is optional; direct Relay `:8767` is legacy-only.
+`:8642` is optional; direct Relay `:8767` is retired.

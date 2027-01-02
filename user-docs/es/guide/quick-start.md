@@ -47,10 +47,12 @@ que funciona la conexión estándar:
 ```bash
 hermes plugins install Codename-11/hermes-relay/plugin --enable
 hermes relay doctor
-hermes relay start --no-ssl
 ```
 
-Usa `--no-ssl` solo en una LAN o VPN de confianza. Para acceder desde fuera de
+Relay funciona dentro del proceso del webapp bajo
+`/api/plugins/hermes-relay`: no hay un servidor propio que iniciar
+(`hermes relay start` está retirado). Reinicia el Dashboard después de
+instalar. Para acceder desde fuera de
 casa, [se recomienda Tailscale](/guide/remote-access).
 
 Después, abre **Relay → Pair new device** en el Web Dashboard y escanea el QR de

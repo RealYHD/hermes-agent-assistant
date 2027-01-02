@@ -36,22 +36,26 @@ hermes-relay doctor        # shell shim (installed by install.sh → plugin.cli)
 If neither is available (plugin not enabled, or the `hermes-relay` shim was never installed), run the checks inline:
 
 ```bash
-PORT="${RELAY_PORT:-8767}"
-curl -sf "http://127.0.0.1:$PORT/health"
-curl -sf "http://127.0.0.1:$PORT/bridge/status"
-curl -sf "http://127.0.0.1:$PORT/ping"
-curl -sf "http://127.0.0.1:$PORT/current_app"
-curl -sf "http://127.0.0.1:$PORT/screen"
-curl -sf "http://127.0.0.1:$PORT/screenshot"
+PORT="${DASHBOARD_PORT:-9119}"
+BASE="http://127.0.0.1:$PORT/api/plugins/hermes-relay"
+# Hosts that provision a session token need: -H "X-Hermes-Session-Token: $HERMES_DASHBOARD_SESSION_TOKEN"
+# (a 401 means the header is needed)
+
+curl -sf "$BASE/transport/health"
+curl -sf "$BASE/bridge/status"
+curl -sf "$BASE/ping"
+curl -sf "$BASE/current_app"
+curl -sf "$BASE/screen"
+curl -sf "$BASE/screenshot"
 ```
 
-All six checks call loopback (`127.0.0.1`) — no bearer token needed.
+All six checks call the webapp's loopback plugin ingress (`127.0.0.1:$PORT`) — the relay runs in-process under it, so there is no standalone `:8767` listener to probe.
 
 ## Interpreting Results
 
 | Check | Pass | Fail / Fix |
 |-------|------|------------|
-| `/health` | `{"status":"ok","version":"..."}` (200) | Relay not running — `systemctl --user start hermes-relay` or check `journalctl --user -u hermes-relay -n 30` |
+| `/health` | `{"status":"ok","version":"..."}` (200) | Relay not up — start the webapp (`hermes dashboard` or the gateway) and check `journalctl --user -u hermes-dashboard -n 30` |
 | `/bridge/status` | `{"phone_connected":true,...}` (200) | Phone not connected — open Hermes-Relay app and scan a pairing QR (`/hermes-relay-pair`) |
 | `/ping` | `{"phone_connected":true}` (200) | Same as above — phone disconnected mid-session; re-scan QR |
 | `/current_app` | `{"package":"...","activity":"..."}` (200) | Accessibility service not connected — go to Android Settings → Accessibility → Hermes-Relay → enable |

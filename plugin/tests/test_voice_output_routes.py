@@ -209,8 +209,18 @@ class VoiceOutputRoutesTests(AioHTTPTestCase):
 
     async def test_voice_output_provider_options_returns_selected_provider_metadata(self) -> None:
         token = await self._make_session()
+        # Hermetic: neutralize both auth resolvers so this host's real
+        # xAI credentials (env / ~/.hermes/auth.json) can't push the route
+        # onto its dynamic fetch path, which needs live API access.
         original = provider_options._env_xai_option_auth
         provider_options._env_xai_option_auth = lambda: None
+        from plugin.relay import voice_output as _voice_output_module
+
+        def _no_auth(config: RelayConfig) -> provider_options.XAIOptionAuth | None:
+            return None
+
+        original_resolver = _voice_output_module._xai_option_auth
+        _voice_output_module._xai_option_auth = _no_auth  # ty: ignore[invalid-assignment]
 
         try:
             resp = await self.client.get(
@@ -219,6 +229,7 @@ class VoiceOutputRoutesTests(AioHTTPTestCase):
             )
         finally:
             provider_options._env_xai_option_auth = original
+            _voice_output_module._xai_option_auth = original_resolver
 
         self.assertEqual(resp.status, 200)
         body = await resp.json()

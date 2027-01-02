@@ -41,7 +41,7 @@ Two ways:
 
 ## Does it work over Tailscale?
 
-Yes. Pair against your tailnet hostname: `hermes-relay pair --remote wss://hermes.<tailnet>.ts.net:8767`. Use `wss://` if you've enabled `tailscale serve` for managed TLS + ACL-based identity.
+Yes. Pair against your tailnet Dashboard origin: `hermes-relay pair --remote wss://hermes.<tailnet>.ts.net:10443/api/plugins/hermes-relay/transport`. Use `wss://` when the dedicated Tailscale HTTPS listener (`:10443` → local Dashboard `:9119`) or another TLS front is enabled — that gives you managed TLS plus ACL-based identity. There is no direct Relay port anymore.
 
 If your Hermes host is reachable via **multiple** routes (LAN + Tailscale + public), use the [multi-endpoint QR flow](./pairing.md#multi-endpoint-pairing-adr-24) so the CLI auto-picks the best reachable endpoint as you move between networks.
 

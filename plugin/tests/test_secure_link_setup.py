@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import os
 import tempfile
 import shutil
 import unittest
@@ -139,10 +140,32 @@ class SecureLinkCliTests(unittest.TestCase):
         response = MagicMock()
         report = {"schema_version": 1, "checks": [], "ready_to_enable": True, "state": "ready_to_configure", "read_only": True}
         response.__enter__.return_value = io.StringIO(json.dumps(report))
-        with patch("urllib.request.urlopen", return_value=response) as request, redirect_stdout(io.StringIO()) as out:
+        # Option A: without an explicit --relay-port (or RELAY_PORT env)
+        # the preflight read targets the dashboard plugin ingress.
+        with patch.dict(os.environ, {"RELAY_PORT": ""}), \
+             patch("urllib.request.urlopen", return_value=response) as request, redirect_stdout(io.StringIO()) as out:
             args.func(args)
         self.assertEqual(json.loads(out.getvalue()), report)
-        self.assertEqual(request.call_args.args[0], "http://127.0.0.1:8767/secure-link/preflight?host=relay.example&port=9443")
-        start = parser.parse_args(["start", "--secure-link", "--secure-link-host", "relay.example", "--secure-link-port", "9443"])
-        self.assertTrue(start.secure_link)
-        self.assertEqual(start.secure_link_host, "relay.example")
+        requested = request.call_args.args[0]
+        target = getattr(requested, "full_url", requested)
+        from plugin.pair import RELAY_PLUGIN_PREFIX, _relay_plugin_http_base
+        ingress = f"{_relay_plugin_http_base()}{RELAY_PLUGIN_PREFIX}"
+        self.assertEqual(
+            target,
+            f"{ingress}/secure-link/preflight?host=relay.example&port=9443",
+        )
+        # `relay start` is retired: bare use prints the in-process note,
+        # and its former launch flags are gone with the launch path.
+        start = parser.parse_args(["start"])
+        self.assertIs(start.func, cli.relay_start_command)
+        started = io.StringIO()
+        with redirect_stdout(started):
+            start.func(start)
+        self.assertIn("in-process, served by the webapp", started.getvalue())
+        err = io.StringIO()
+        with patch("sys.stderr", err), self.assertRaises(SystemExit) as ctx:
+            parser.parse_args(
+                ["start", "--secure-link", "--secure-link-host", "relay.example",
+                 "--secure-link-port", "9443"]
+            )
+        self.assertEqual(ctx.exception.code, 2)

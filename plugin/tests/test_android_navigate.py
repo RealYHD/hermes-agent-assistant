@@ -250,7 +250,10 @@ class TestSharedBridgeTransport(unittest.TestCase):
             {"ANDROID_BRIDGE_URL": "", "ANDROID_BRIDGE_TIMEOUT": "30"},
         ):
             os.environ.pop("ANDROID_BRIDGE_URL")
-            self.assertEqual(android_tool._bridge_url(), "http://127.0.0.1:8767")
+            self.assertEqual(
+                android_tool._bridge_url(),
+                "http://127.0.0.1:9119/api/plugins/hermes-relay",
+            )
 
     def test_preserves_explicit_loopback_overrides(self) -> None:
         for override in ("http://localhost:8767", "http://[::1]:8767"):

@@ -53,10 +53,15 @@ Top-level fields configure the optional direct-chat Hermes API server (port
 them and advertise independently optional Dashboard, Relay, and API surfaces
 inside ``endpoints``.
 The optional ``relay`` block configures the Hermes Agent Assistant WSS connection
-used by the terminal and bridge channels. The normal CLI flow obtains the
-fully signed invite from the local Relay via ``POST /pairing/mint`` so
-server-owned Secure Link and Reach candidates are included. Older Relays may
-use ``POST /pairing/register`` only when Reach is not configured.
+used by the terminal and bridge channels. Under Option A the standalone
+``:8767`` listener is gone: the relay router is mounted inside the webapp
+host at ``/api/plugins/hermes-relay/``, and every probe / register / mint
+call below targets that surface — in-process when this process already owns
+the RelayCore, otherwise the loopback dashboard plugin ingress authenticated
+with ``X-Hermes-Session-Token``. The normal CLI flow obtains the fully
+signed invite via ``POST /pairing/mint`` so server-owned Secure Link and
+Reach candidates are included; ``POST /pairing/register`` remains the
+pre-registration fallback used only when Reach is not configured.
 """
 
 from __future__ import annotations
@@ -1515,6 +1520,136 @@ def _relay_lan_base_url(relay_host: str, relay_port: int, tls: bool = False) -> 
     return f"{scheme}://{lan_host}:{relay_port}"
 
 
+# ── Option A relay surface client ────────────────────────────────────────────
+#
+# There is no standalone :8767 listener any more: the relay router is mounted
+# inside the webapp/gateway host at RELAY_PLUGIN_PREFIX. The pairing flows
+# (`hermes pair`, the QR fallback, `hermes pair --register-code`, the
+# /relay pair slash) reach it through exactly two transports, tried in this
+# order:
+#
+#   1. In-process — when THIS process already owns the RelayCore singleton
+#      (gateway-resident callers such as the /relay pair slash), probe and
+#      register touch the core directly: no socket, no auth header, and no
+#      blocking self-HTTP hop back into the event loop we may be running on.
+#   2. Dashboard plugin ingress — every other caller is a separate process
+#      and can only reach the router over loopback HTTP:
+#          http://127.0.0.1:<webapp-port>/api/plugins/hermes-relay/...
+#      Upstream's auth middleware 401s every /api/* path outside
+#      PUBLIC_API_PATHS, so these requests carry X-Hermes-Session-Token
+#      (HERMES_DASHBOARD_SESSION_TOKEN; a "file:<path>" value is read from
+#      disk), which loopback host callers are accepted with.
+#
+# The pairing/bridge handlers are loopback-gated server-side, so only a
+# loopback base is ever used here — a public/tailnet Dashboard origin would
+# clear the middleware and then be rejected by the handler.
+
+#: Mount point of the in-process relay router under the webapp host.
+RELAY_PLUGIN_PREFIX = "/api/plugins/hermes-relay"
+#: Webapp default port (same default plugin.tools.android_tool uses).
+_DEFAULT_WEBAPP_PORT = 9119
+#: Env var upstream's dashboard session-token resolution reads.
+SESSION_TOKEN_ENV = "HERMES_DASHBOARD_SESSION_TOKEN"
+#: Explicit override for the loopback ingress base (rare setups).
+_PLUGIN_BASE_ENV = "HERMES_RELAY_PLUGIN_BASE"
+
+#: The stable module alias ``plugin.relay.core`` parks the process-global
+#: singleton on (mirrors ``core._PLUGIN_PKG_ALIAS`` / ``core._SINGLETON_ATTR``).
+_CORE_BUCKET_ALIAS = "_hermes_relay_plugin_pkg"
+_CORE_SINGLETON_ATTR = "hermes_relay_core"
+
+
+def _current_relay_core():
+    """The resident RelayCore singleton, or None — never constructs.
+
+    Looked up on the already-loaded alias module instead of importing
+    ``.relay.core``: a ``hermes pair`` process must not pay for (or be
+    broken by) the full server import chain just to learn that no core
+    lives here, and constructing one would mint a second, phone-invisible
+    pairing store. If core.py ever renames its alias, this returns None and
+    callers fall back to the dashboard ingress — correct, just not in-process.
+    """
+    bucket = sys.modules.get(_CORE_BUCKET_ALIAS)
+    if bucket is None:
+        return None
+    return getattr(bucket, _CORE_SINGLETON_ATTR, None)
+
+
+def _relay_plugin_http_base() -> str:
+    """Loopback HTTP base of the mounted relay router (Option A).
+
+    Order: explicit ``HERMES_RELAY_PLUGIN_BASE`` override → a loopback
+    configured Dashboard URL (``HERMES_DASHBOARD_URL`` / ``HERMES_WEB_URL`` /
+    ``DASHBOARD_URL``) → ``http://127.0.0.1:9119`` (the webapp default). A
+    configured non-loopback Dashboard URL only names the public origin; the
+    handlers are loopback-gated, so the local webapp port is used instead.
+    """
+    explicit = (os.environ.get(_PLUGIN_BASE_ENV) or "").strip().rstrip("/")
+    if explicit:
+        return explicit
+    configured = ""
+    for key in ("HERMES_DASHBOARD_URL", "HERMES_WEB_URL", "DASHBOARD_URL"):
+        configured = (os.environ.get(key) or "").strip()
+        if configured:
+            break
+    if configured:
+        parsed = urlparse(configured)
+        if (parsed.hostname or "").lower() in {"127.0.0.1", "localhost", "::1"}:
+            scheme = "https" if parsed.scheme.lower() == "https" else "http"
+            try:
+                port = parsed.port
+            except ValueError:
+                port = None
+            effective = port or (443 if scheme == "https" else 80)
+            return f"{scheme}://127.0.0.1:{effective}"
+    return f"http://127.0.0.1:{_DEFAULT_WEBAPP_PORT}"
+
+
+def _dashboard_session_token() -> Optional[str]:
+    """Resolve the dashboard session token for loopback ``/api/*`` calls.
+
+    Preference order:
+
+    1. An ALREADY-IMPORTED ``hermes_cli.web_server``'s live
+       ``_SESSION_TOKEN`` — authoritative inside the gateway/webapp process
+       even when the env var is unset (upstream then mints a per-process
+       token). Only read from ``sys.modules``; importing the module here
+       would mint a *different* token in this process.
+    2. ``HERMES_DASHBOARD_SESSION_TOKEN`` from the environment, honouring
+       upstream's ``file:<path>`` form.
+    3. The same key from ``$HERMES_HOME/.env`` (the CLI's existing config
+       fallback chain).
+
+    Returns None when nothing can be resolved — callers then probe
+    unauthenticated and surface the resulting 401 as a
+    reachable-but-unauthorized surface rather than a dead port.
+    """
+    server_module = sys.modules.get("hermes_cli.web_server")
+    live = getattr(server_module, "_SESSION_TOKEN", None) if server_module is not None else None
+    if isinstance(live, str) and live:
+        return live
+    raw = (os.environ.get(SESSION_TOKEN_ENV) or "").strip()
+    if not raw:
+        raw = (_parse_env_file(_get_hermes_home() / ".env") or {}).get(
+            SESSION_TOKEN_ENV, ""
+        ).strip()
+    if not raw:
+        return None
+    if raw.startswith("file:"):
+        try:
+            token = Path(raw[len("file:"):]).read_text(encoding="utf-8-sig").strip()
+        except (OSError, UnicodeError):
+            return None
+        return token or None
+    return raw
+
+
+def _session_token_headers() -> dict[str, str]:
+    """``{}`` or ``{"X-Hermes-Session-Token": ...}`` for ingress requests."""
+    token = _dashboard_session_token()
+    return {"X-Hermes-Session-Token": token} if token else {}
+
+
 def register_relay_code(
     localhost_port: int,
     code: str,
@@ -1523,22 +1658,53 @@ def register_relay_code(
     grants: dict[str, int] | None = None,
     transport_hint: str | None = None,
 ) -> bool:
-    """Pre-register ``code`` with the running relay via loopback HTTP.
+    """Pre-register ``code`` with the running relay.
 
-    The relay's ``/pairing/register`` endpoint is gated to loopback callers,
-    which matches the trust model: only a process running on the same host
-    as the relay (operator shell) can inject pairing codes. A phone on the
-    LAN cannot register codes.
+    Option A has two transports (see the module section above):
+
+    * When this process owns the RelayCore — the gateway-resident
+      ``/relay pair`` slash — ``PairingManager.register_code`` is called
+      directly, mirroring the route's side effects (including clearing
+      stale rate-limit blocks) without any HTTP hop.
+    * Otherwise the code is POSTed to the loopback dashboard plugin
+      ingress (``POST /api/plugins/hermes-relay/pairing/register``) with
+      ``X-Hermes-Session-Token``; the route itself stays loopback-gated
+      server-side.
+
+    ``localhost_port`` is the legacy direct-relay port: accepted for
+    call-site compatibility and ignored (the standalone listener is gone;
+    see ``HERMES_RELAY_PLUGIN_BASE`` / ``HERMES_DASHBOARD_URL`` for the
+    ingress address).
 
     Optional ``ttl_seconds`` / ``grants`` / ``transport_hint`` are passed
     through verbatim so the operator's choices at QR generation time are
     applied to the freshly-minted session when the phone claims the code.
 
     Returns ``True`` on success, ``False`` on any failure (relay not running,
-    timeout, HTTP error). Callers should treat failure as "relay pairing
-    unavailable" and render an API-only QR.
+    timeout, auth rejected, HTTP error). Callers should treat failure as
+    "relay pairing unavailable" and render an API-only QR.
     """
-    url = f"http://127.0.0.1:{localhost_port}/pairing/register"
+    core = _current_relay_core()
+    if core is not None:
+        try:
+            ok = core.pairing.register_code(
+                code,
+                ttl_seconds=ttl_seconds,
+                grants=grants,
+                transport_hint=transport_hint,
+            )
+        except Exception:
+            return False
+        if ok:
+            # Same side effect as the route: a phone that tripped the auth
+            # block against a prior token can retry immediately with the
+            # freshly-registered code.
+            try:
+                core.rate_limiter.clear_all_blocks()
+            except Exception:
+                pass
+        return bool(ok)
+
     body_dict: dict = {"code": code}
     if ttl_seconds is not None:
         body_dict["ttl_seconds"] = ttl_seconds
@@ -1546,11 +1712,11 @@ def register_relay_code(
         body_dict["grants"] = grants
     if transport_hint:
         body_dict["transport_hint"] = transport_hint
-    body = json.dumps(body_dict).encode("utf-8")
+    url = f"{_relay_plugin_http_base()}{RELAY_PLUGIN_PREFIX}/pairing/register"
     req = urllib.request.Request(
         url,
-        data=body,
-        headers={"Content-Type": "application/json"},
+        data=json.dumps(body_dict).encode("utf-8"),
+        headers={"Content-Type": "application/json", **_session_token_headers()},
         method="POST",
     )
     try:
@@ -1581,6 +1747,16 @@ def mint_relay_pairing(
 ) -> dict[str, Any] | None:
     """Ask the running Relay to mint the authoritative signed invite.
 
+    Option A: mint runs against the loopback dashboard plugin ingress
+    (``POST /api/plugins/hermes-relay/pairing/mint`` with
+    ``X-Hermes-Session-Token``). This stays an HTTP call even when a core
+    is resident — the only caller is the ``hermes pair`` CLI, a separate
+    process, and the mint contract (server-owned Reach bootstrap
+    credentials, signed payload) must remain route-owned end to end.
+
+    ``localhost_port`` is the legacy direct-relay port: accepted for
+    call-site compatibility and ignored.
+
     Reach bootstrap credentials are created server-side and exist only in the
     returned payload. This function deliberately never logs the request or
     response because both may contain pairing and route credentials.
@@ -1606,9 +1782,9 @@ def mint_relay_pairing(
     if legacy_direct_relay:
         body["legacy_direct_relay"] = True
     request = urllib.request.Request(
-        f"http://127.0.0.1:{localhost_port}/pairing/mint",
+        f"{_relay_plugin_http_base()}{RELAY_PLUGIN_PREFIX}/pairing/mint",
         data=json.dumps(body).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", **_session_token_headers()},
         method="POST",
     )
     try:
@@ -1633,20 +1809,82 @@ def mint_relay_pairing(
     return result
 
 
-def probe_relay(localhost_port: int, timeout_s: float = 1.0) -> Optional[dict]:
-    """Check if a relay is listening on ``localhost:<port>``.
+def _in_process_health(core) -> dict:
+    """``GET /health`` payload shape built from a resident core.
 
-    Returns the parsed /health JSON on success, or None if the relay isn't
-    reachable. Used to decide whether to embed a relay block in the QR.
+    Mirrors ``server.handle_health`` for the fields pairing flows read:
+    ``status`` presence plus the ``secure_link`` block — including the
+    ``broker.enabled`` flag ``pair_command`` inspects before allowing a
+    Reach-configured host to downgrade to a locally-built QR. The Secure
+    Link TLS facade does not exist in-process, so it reports the same
+    configured/disabled state the route reports.
     """
-    url = f"http://127.0.0.1:{localhost_port}/health"
     try:
-        with urllib.request.urlopen(url, timeout=timeout_s) as resp:
+        from .relay import __version__ as relay_version
+    except Exception:
+        relay_version = "unknown"
+    config = core.config
+    secure_link_enabled = bool(getattr(config, "secure_proxy_enabled", False))
+    reach_enabled = bool(
+        getattr(config, "experimental_reach_enabled", False)
+        and (
+            getattr(config, "secure_link_broker_url", None)
+            or getattr(config, "secure_link_broker_host_token", None)
+        )
+    )
+    broker_error = getattr(core, "secure_link_broker_error", None)
+    return {
+        "status": "ok",
+        "version": relay_version,
+        "clients": core.client_count,
+        "sessions": core.sessions.active_count(),
+        "source": "in-process",
+        "secure_link": {
+            "enabled": secure_link_enabled,
+            "status": "unavailable" if secure_link_enabled else "disabled",
+            "broker": {
+                "enabled": reach_enabled,
+                "state": "unavailable" if broker_error else (
+                    "enabled" if reach_enabled else "disabled"
+                ),
+                "last_error": broker_error,
+            },
+            "reach": {
+                "enabled": reach_enabled,
+                "state": "disabled",
+                "last_error": broker_error,
+                "transport": "opaque_inner_tls",
+            },
+        },
+    }
+
+
+def probe_relay(localhost_port: int, timeout_s: float = 1.0) -> Optional[dict]:
+    """Check the relay's health on the surviving Option A surface.
+
+    Returns the ``/health`` JSON from the loopback dashboard plugin ingress
+    (``GET /api/plugins/hermes-relay/health`` with ``X-Hermes-Session-Token``)
+    — or, when this process already owns the RelayCore, the same shape built
+    directly from core state. Returns None when nothing answers (or the
+    ingress answers 401/5xx). Used to decide whether to embed a relay block
+    in the QR.
+
+    ``localhost_port`` is the legacy direct-relay port: accepted for
+    call-site compatibility and ignored.
+    """
+    core = _current_relay_core()
+    if core is not None:
+        return _in_process_health(core)
+    url = f"{_relay_plugin_http_base()}{RELAY_PLUGIN_PREFIX}/health"
+    req = urllib.request.Request(url, headers=_session_token_headers(), method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
             if resp.status != 200:
                 return None
-            return json.loads(resp.read().decode("utf-8"))
+            data = json.loads(resp.read().decode("utf-8"))
     except (urllib.error.URLError, urllib.error.HTTPError, OSError, ValueError):
         return None
+    return data if isinstance(data, dict) else None
 
 
 def read_relay_config() -> dict:
@@ -1831,8 +2069,16 @@ def render_endpoint_routes(endpoints: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
-def render_host_connection_routes() -> str:
-    """Read-only address receipt for code-only host pairing surfaces."""
+def render_host_connection_routes(*, legacy_direct: bool = False) -> str:
+    """Read-only address receipt for code-only host pairing surfaces.
+
+    ``legacy_direct=True`` additionally appends the configured direct
+    ``ws[s]://<lan>:<relay port>`` listener as a separate ``legacy_direct``
+    address. That is an explicit opt-in (``--legacy-direct-relay``) for
+    operators who deliberately still run a reachable direct listener —
+    Option A's default code-only receipt never advertises the retired
+    ``:8767`` direct lane.
+    """
     config = read_server_config()
     relay = read_relay_config()
     endpoints = build_endpoint_candidates(
@@ -1845,11 +2091,13 @@ def render_host_connection_routes() -> str:
             {key: value for key, value in candidate.items() if key != "api"}
             for candidate in endpoints
         ]
-    # Code-only pairing has no signed endpoint list. Show the configured direct
-    # listener as a separate address, without enabling or publishing a route.
-    endpoints.append({"role": "legacy_direct", "relay": {
-        "url": _relay_lan_base_url(relay["host"], relay["port"], tls=bool(relay.get("tls"))),
-    }})
+    if legacy_direct:
+        # Code-only pairing has no signed endpoint list. Only when the
+        # caller explicitly opted in, show the configured direct listener
+        # as a separate address — without enabling or publishing a route.
+        endpoints.append({"role": "legacy_direct", "relay": {
+            "url": _relay_lan_base_url(relay["host"], relay["port"], tls=bool(relay.get("tls"))),
+        }})
     return render_endpoint_routes(endpoints)
 
 
@@ -1957,12 +2205,14 @@ def register_code_command(args) -> int:
 
     # Probe the relay first so we can give a precise error message
     # instead of a generic "post failed".
+    ingress = f"{_relay_plugin_http_base()}{RELAY_PLUGIN_PREFIX}"
     health = probe_relay(relay_port)
     if health is None:
         print(
-            f"  [error] No relay reachable at http://127.0.0.1:{relay_port}.\n"
-            f"          Start the relay first: hermes relay start "
-            f"(or python -m plugin.relay --no-ssl)",
+            f"  [error] Relay not reachable at {ingress}/health.\n"
+            f"          The relay is in-process, served by the webapp — start\n"
+            f"          it with `hermes dashboard`, and export {SESSION_TOKEN_ENV}\n"
+            f"          so host-side probes can authenticate.",
             file=sys.stderr,
         )
         return 1
@@ -1976,9 +2226,10 @@ def register_code_command(args) -> int:
     )
     if not ok:
         print(
-            "  [error] Relay rejected the pairing code. The relay's "
-            "/pairing/register endpoint is loopback-only — make sure "
-            "you're running this command on the same host as the relay.",
+            "  [error] Relay rejected the pairing code (or the pairing\n"
+            "          ingress refused this call). Registration rides the\n"
+            f"          loopback dashboard plugin ingress with {SESSION_TOKEN_ENV}\n"
+            "          — run this command on the relay host with that token set.",
             file=sys.stderr,
         )
         return 1
@@ -1989,7 +2240,7 @@ def register_code_command(args) -> int:
     print("  Hermes Agent Assistant manual pairing")
     print("  " + "-" * 40)
     print(f"  Code         : {code}")
-    print(f"  Host-only pairing API: http://127.0.0.1:{relay_port}")
+    print(f"  Pairing ingress     : {ingress}")
     print(f"  Transport    : {transport_hint}")
     if ttl_seconds == 0:
         print(f"  Session TTL  : {ttl_label} (never expires)")
@@ -2005,7 +2256,9 @@ def register_code_command(args) -> int:
     print("  in 10 minutes.")
     print()
     try:
-        print(render_host_connection_routes())
+        print(render_host_connection_routes(
+            legacy_direct=bool(getattr(args, "legacy_direct_relay", False))
+        ))
     except (OSError, ValueError):
         print("  Could not read connection addresses. Run hermes pair on this host.")
     print()
@@ -2081,12 +2334,15 @@ def pair_command(args) -> None:
         relay_health = probe_relay(relay_port)
         if relay_health is None:
             print(
-                "  [info] Relay not running at localhost:"
-                f"{relay_port} — QR will configure chat only."
+                "  [info] Relay not reachable at "
+                f"{_relay_plugin_http_base()}{RELAY_PLUGIN_PREFIX}/health — "
+                "QR will configure chat only."
             )
             print(
-                "         Start the relay with: hermes relay start   "
-                "(or: python -m plugin.relay --no-ssl)\n"
+                "         The relay is in-process, served by the webapp: start\n"
+                "         it with `hermes dashboard`, and export "
+                f"{SESSION_TOKEN_ENV}\n"
+                "         so host-side pairing can authenticate.\n"
             )
         else:
             # A provisional block gates endpoint discovery. The authoritative

@@ -643,7 +643,10 @@ class RegisterCodeCommandTests(unittest.TestCase):
             with redirect_stderr(err):
                 rc = pair.register_code_command(_args(register_code="ABCD12"))
         self.assertEqual(rc, 1)
-        self.assertIn("No relay reachable", err.getvalue())
+        # Option A: the probe targets the dashboard plugin ingress health.
+        ingress = f"{pair._relay_plugin_http_base()}{pair.RELAY_PLUGIN_PREFIX}"
+        self.assertIn("Relay not reachable at", err.getvalue())
+        self.assertIn(f"{ingress}/health", err.getvalue())
         # Probe failed → never tried to register.
         reg.assert_not_called()
 
@@ -724,7 +727,13 @@ class RegisterRelayCodeWireShapeTests(unittest.TestCase):
             )
 
         self.assertTrue(ok)
-        self.assertEqual(captured["url"], "http://127.0.0.1:8767/pairing/register")
+        # Option A: registration rides the dashboard plugin ingress; the
+        # legacy direct-relay port argument is accepted and ignored.
+        self.assertEqual(
+            captured["url"],
+            f"{pair._relay_plugin_http_base()}{pair.RELAY_PLUGIN_PREFIX}"
+            "/pairing/register",
+        )
         body = captured["body"]
         self.assertEqual(body["code"], "ABCD12")
         self.assertEqual(body["ttl_seconds"], 86400)
@@ -796,7 +805,11 @@ class MintRelayPairingTests(unittest.TestCase):
                 dashboard_url="https://dash.example",
             )
 
-        self.assertEqual(captured["url"], "http://127.0.0.1:8767/pairing/mint")
+        self.assertEqual(
+            captured["url"],
+            f"{pair._relay_plugin_http_base()}{pair.RELAY_PLUGIN_PREFIX}"
+            "/pairing/mint",
+        )
         self.assertEqual(result["qr_payload"], signed)
         body = captured["body"]
         self.assertEqual(body["api_key"], "api-secret")

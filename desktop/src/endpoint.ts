@@ -41,6 +41,40 @@ export function apiUrl(e: ApiEndpoint): string {
 }
 
 /**
+ * Dashboard plugin namespace where the Relay transport is mounted. The
+ * Relay no longer owns a listener port — it runs in-process inside the
+ * webapp host and is published at `<dashboard><this path>`.
+ *
+ * Mirrors `DASHBOARD_RELAY_INGRESS_PATH` in
+ * `app/src/main/kotlin/com/hermesandroid/relay/data/RelayEndpointContract.kt`.
+ */
+export const DASHBOARD_TRANSPORT_PATH = '/api/plugins/hermes-relay/transport'
+
+/**
+ * True when `raw` points at the Dashboard-mounted Relay transport rather
+ * than a directly exposed Relay listener. The distinction is authentication
+ * relevant: the ingress only accepts `X-Hermes-Relay-Session` (and derives
+ * the upstream bearer from it), while a direct Relay answers the
+ * `Authorization: Bearer` form.
+ *
+ * Matches the marker at a path-segment boundary so reverse-proxy base
+ * prefixes (`/base/api/plugins/hermes-relay/transport`) count too.
+ *
+ * Mirrors Kotlin's `RelayEndpointContract.isDashboardRelayIngressUrl`.
+ */
+export function isDashboardRelayIngressUrl(raw: string): boolean {
+  try {
+    const path = new URL(raw.trim()).pathname.replace(/\/+$/, '')
+    const marker = path.indexOf(DASHBOARD_TRANSPORT_PATH)
+    if (marker < 0) return false
+    const markerEndsAt = marker + DASHBOARD_TRANSPORT_PATH.length
+    return markerEndsAt === path.length || path[markerEndsAt] === '/'
+  } catch {
+    return false
+  }
+}
+
+/**
  * Relay-server half of an endpoint candidate. Carries only the URL and the
  * transport hint — the pairing `code`, `ttl_seconds`, and `grants` are
  * per-pair artifacts that stay on the top-level pairing payload.

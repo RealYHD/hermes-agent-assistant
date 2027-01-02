@@ -120,12 +120,25 @@ compatibility or sensitivity metadata:
 ```bash
 hermes plugins install RealYHD/hermes-agent-assistant/plugin --enable
 hermes relay doctor
-hermes relay start --no-ssl
 ```
 
-Use `--no-ssl` only on a trusted LAN or VPN. Use the
+Relay runs **in-process inside the Dashboard/webapp host** under
+`/api/plugins/hermes-relay` — there is no standalone server and no separate
+port. `hermes relay start` is retired (it prints *in-process, served by the
+webapp*); start the webapp instead (`hermes dashboard` or the gateway), then
+verify:
+
+```bash
+curl -fsS http://127.0.0.1:9119/api/plugins/hermes-relay/transport/health
+```
+
+Add `-H "X-Hermes-Session-Token: $HERMES_DASHBOARD_SESSION_TOKEN"` on hosts
+that provision it — a `401` means the header is needed. Relay logs ride the
+Dashboard process: `journalctl --user -u hermes-dashboard -f`.
+
+Use the
 [remote-access guide](https://github.com/RealYHD/hermes-agent-assistant/blob/main/docs/remote-access.md) before
-exposing any Hermes surface beyond that network.
+exposing any Hermes surface beyond a trusted LAN or VPN.
 
 Refresh or restart the Dashboard/Gateway, open **Relay → Pair new device**, and
 scan the one-time QR from Android **Settings → Gateways → Access → Pair Relay**.
@@ -214,7 +227,7 @@ irm https://raw.githubusercontent.com/RealYHD/hermes-agent-assistant/main/deskto
 ```
 
 ```bash
-hermes-relay pair --remote ws://<host>:8767   # once
+hermes-relay pair --remote wss://<host>/api/plugins/hermes-relay/transport   # once
 hermes-relay daemon start                      # background tool router — agent reaches you anytime
 hermes-relay update                            # self-update via GitHub Releases
 ```
@@ -247,14 +260,14 @@ remote tool surface. See the [desktop tools guide](https://github.com/RealYHD/he
 ```
 Phone        (HTTP/WSS) --> Hermes Dashboard  (:9119)   [chat gateway, manage, vanilla voice, inbound files]
 Phone        (HTTP/SSE) --> Hermes API Server (:8642)   [Direct API chat, sessions, runs]
-Phone        (WSS/HTTP) --> Relay             (:8767)   [terminal, bridge, media enhancements, relay voice, sessions]
-CLI          (WSS)      --> Relay             (:8767)   [machine tools, tui, terminal]
+Phone        (WSS/HTTP) --> Relay  (in-process under Dashboard :9119 /api/plugins/hermes-relay) [terminal, bridge, media enhancements, relay voice, sessions]
+CLI          (WSS)      --> Relay  (same dashboard plugin transport)                            [machine tools, tui, terminal]
 ```
 
 Standard connections keep Chat on the Hermes Dashboard/Gateway. Explicit API-only
 connections use the upstream Direct API SSE path with an API key. Manage and Vanilla Hermes
 voice ride the Hermes dashboard with its own one-time sign-in, so a vanilla
-install needs no plugin for those surfaces or ordinary inbound files. The optional Hermes Agent Assistant plugin on `:8767` adds
+install needs no plugin for those surfaces or ordinary inbound files. The optional Hermes Agent Assistant plugin, served in-process by the webapp under `/api/plugins/hermes-relay`, adds
 terminal, bridge phone control, media compatibility/metadata, machine tools, and
 relay-side voice, which is preferred automatically when paired. One QR can
 configure API, dashboard, and relay routes without merging their auth models.
@@ -288,7 +301,7 @@ Read the canonical setup recipe before acting:
 Then guide me through:
 - Verifying hermes-agent is already installed (it's a prerequisite — Hermes Agent Assistant is a plugin, not standalone)
 - Running the server-plugin install one-liner: `curl -fsSL https://raw.githubusercontent.com/RealYHD/hermes-agent-assistant/main/install.sh | bash`
-- Connecting my phone by Vanilla Hermes API URL/key first, then optionally pairing Relay via `hermes pair` or `/hermes-relay-pair` for power tools; OR pairing my laptop via the Hermes-Relay CLI (`irm https://raw.githubusercontent.com/RealYHD/hermes-agent-assistant/main/desktop/scripts/install.ps1 | iex` on Windows, then `hermes-relay pair --remote ws://<host>:8767`)
+- Connecting my phone by Vanilla Hermes API URL/key first, then optionally pairing Relay via `hermes pair` or `/hermes-relay-pair` for power tools; OR pairing my laptop via the Hermes-Relay CLI (`irm https://raw.githubusercontent.com/RealYHD/hermes-agent-assistant/main/desktop/scripts/install.ps1 | iex` on Windows, then `hermes-relay pair --remote wss://<host>/api/plugins/hermes-relay/transport`)
 - Verifying with `hermes-status` (server) or `hermes-relay doctor` (CLI)
 
 Always confirm before running shell commands. Never restart hermes-gateway without asking. If any step fails, consult the Troubleshooting section in the SKILL.md and ask me for the exact error.
@@ -362,17 +375,22 @@ hermes-relay/
 End users should follow the [recommended Hermes-Relay setup](#4--recommended-pair-relay-for-the-complete-experience) above. For local development:
 
 ```bash
-hermes relay start --no-ssl          # if you installed the plugin
-python -m plugin.relay --no-ssl      # or from a repo checkout
+# The relay starts with the webapp host — there is no standalone process.
+hermes dashboard                      # or start the gateway as you normally do
 
-# Docker:
-docker build -t hermes-relay relay_server/ && docker run -d --network host --name hermes-relay hermes-relay
+# Confirm the plugin ingress is up:
+curl -fsS http://127.0.0.1:9119/api/plugins/hermes-relay/transport/health
 
 # Live-edit the plugin against a local Hermes:
 ln -s "$PWD/plugin" ~/.hermes/plugins/hermes-relay
 ```
 
-Then restart hermes and run `hermes pair` to verify. The 35 `android_*` and 25 `desktop_*` tools register regardless of hermes-agent version. See [docs/relay-server.md](docs/relay-server.md) for TLS, systemd, and full setup.
+`hermes relay start` is retired (it prints *in-process, served by the webapp*), and the
+standalone Docker/systemd lanes are gone — `install.sh` removes any legacy
+`hermes-relay.service` unit and revokes any legacy `tailscale serve --https=8767`
+publication.
+
+Then restart hermes and run `hermes pair` to verify. The 35 `android_*` and 25 `desktop_*` tools register regardless of hermes-agent version. See [docs/relay-server.md](docs/relay-server.md) for routes, auth, and full setup.
 
 </details>
 

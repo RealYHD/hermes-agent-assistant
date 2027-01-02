@@ -58,6 +58,7 @@ import asyncio
 import inspect
 import logging
 import os
+import time
 import uuid
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
@@ -128,6 +129,13 @@ _TRUTHY = ("1", "true", "yes", "on")
 _RELAY_MESSAGE_PATH = "/phone/message"  # outbound: agent → phone
 _RELAY_REPLIES_PATH = "/phone/replies"  # inbound long-poll: phone → agent
 
+# Option A: the standalone ``:8767`` listener is retired — the relay router is
+# mounted under the webapp host's loopback plugin prefix, and the adapter's
+# primary lane calls :class:`RelayCore` in-process (same process) whenever the
+# relay's event loop is reachable. The URL below is the HTTP fallback.
+RELAY_PLUGIN_PREFIX = "/api/plugins/hermes-relay"
+DEFAULT_WEBAPP_PORT = 9119
+
 # Inbound reply long-poll tuning. The adapter asks the relay to hold the poll
 # open for ``_REPLY_POLL_TIMEOUT`` seconds; the HTTP read timeout adds margin
 # so a normal empty poll returns from the server, not a client timeout.
@@ -151,12 +159,17 @@ def _phone_enabled() -> bool:
 
 
 def _relay_base_url() -> str:
-    """Resolve the loopback relay base URL.
+    """Resolve the relay base URL for the HTTP fallback lane.
 
     Honors ``PHONE_RELAY_URL`` first, then reuses the same convention as
     ``plugin/tools/android_tool.py`` (``ANDROID_BRIDGE_URL`` /
     ``ANDROID_RELAY_PORT`` / ``RELAY_PORT``) so a single override flips both
-    the android tools and this adapter. Defaults to ``http://127.0.0.1:8767``.
+    the android tools and this adapter. Option A default: the webapp host's
+    loopback plugin prefix — the standalone ``:8767`` listener is retired.
+
+    The in-process lane (``RelayCore`` directly) takes precedence in
+    :meth:`PhoneAdapter.send` / the reply loop whenever the relay's event
+    loop is reachable in this process; this URL is its fallback.
     """
     explicit = os.getenv("PHONE_RELAY_URL", "").strip()
     if explicit:
@@ -164,8 +177,15 @@ def _relay_base_url() -> str:
     bridge = os.getenv("ANDROID_BRIDGE_URL", "").strip()
     if bridge:
         return bridge.rstrip("/")
-    port = os.getenv("ANDROID_RELAY_PORT", os.getenv("RELAY_PORT", "8767")).strip() or "8767"
-    return f"http://127.0.0.1:{port}"
+    for key in ("ANDROID_RELAY_PORT", "RELAY_PORT"):
+        raw = os.getenv(key, "").strip()
+        if not raw:
+            continue
+        try:
+            return f"http://127.0.0.1:{int(raw)}"
+        except ValueError:
+            logger.debug("Ignoring invalid %s=%r", key, raw)
+    return f"http://127.0.0.1:{DEFAULT_WEBAPP_PORT}{RELAY_PLUGIN_PREFIX}"
 
 
 def _home_channel() -> str:
@@ -192,6 +212,105 @@ def _relay_url_and_headers() -> tuple[str, Dict[str, str]]:
     return f"{_relay_base_url()}{_RELAY_MESSAGE_PATH}", headers
 
 
+def _route_declare_info(session_id: str) -> Optional[Dict[str, Any]]:
+    """The declared device route for *session_id* (best-effort, in-process).
+
+    Reads :mod:`plugin.relay.device_bridge` — the same declare/route table
+    ``note_connection`` binds on chat envelopes — so a proactive payload can
+    carry the session's current declare state (device id/mode, withdrawn,
+    connected) without another round trip. ``None`` when no route is declared
+    or the bridge is unavailable in this process.
+    """
+    try:
+        from .relay import device_bridge
+    except Exception:  # pragma: no cover - bare adapter environment
+        return None
+    try:
+        route = device_bridge.session_route(str(session_id))
+    except Exception:
+        logger.debug("device route lookup failed for %s", session_id, exc_info=True)
+        return None
+    if route is None:
+        return None
+    descriptor = dict(getattr(route, "descriptor", None) or {})
+    try:
+        connected = bool(route.connected())
+    except Exception:  # noqa: BLE001 - defensive: never fail payload building
+        connected = False
+    return {
+        "device_id": descriptor.get("device_id"),
+        "mode": descriptor.get("mode"),
+        "os": descriptor.get("os"),
+        "withdrawn": bool(getattr(route, "withdrawn", False)),
+        "connected": connected,
+    }
+
+
+_THREAD_SESSION_CACHE: Dict[str, tuple[float, Optional[str]]] = {}
+#: Bound the read-only session-store probe: proactive sends must not re-read
+#: the gateway session DBs on every message (cron may send often).
+_THREAD_SESSION_TTL = 30.0
+
+
+def _thread_session_id(chat_id: str) -> Optional[str]:
+    """Gateway session id for a phone ``chat_id`` — best-effort, read-only.
+
+    Uses the same session store ``/phone/threads`` reads (root + per-profile
+    gateway session DBs); returns ``None`` on any error so payload building
+    never fails. Results are cached for :data:`_THREAD_SESSION_TTL` seconds.
+    """
+    cached = _THREAD_SESSION_CACHE.get(chat_id)
+    now = time.monotonic()
+    if cached is not None and now < cached[0]:
+        return cached[1]
+    session_id: Optional[str] = None
+    try:
+        from .relay.session_store import read_phone_threads
+    except Exception:  # pragma: no cover - bare adapter environment
+        return None
+    try:
+        for row in read_phone_threads():
+            if not isinstance(row, dict):
+                continue
+            if row.get("chat_id") == chat_id and row.get("session_id"):
+                session_id = str(row["session_id"])
+                break
+    except Exception:  # noqa: BLE001 - best-effort lookup
+        logger.debug("phone thread session lookup failed", exc_info=True)
+    _THREAD_SESSION_CACHE[chat_id] = (now + _THREAD_SESSION_TTL, session_id)
+    if len(_THREAD_SESSION_CACHE) > 64:  # bounded on long-lived hosts
+        _THREAD_SESSION_CACHE.clear()
+    return session_id
+
+
+def _session_context(
+    chat_id: str, metadata: Optional[Dict[str, Any]] = None
+) -> Dict[str, Any]:
+    """Session context for an outbound payload (``metadata.session_context``).
+
+    The relay keys device routes and ``note_connection`` by gateway session
+    id (``plugin/relay/device_bridge.py``); proactive phone messages only
+    know their ``chat_id``. This resolves chat → session id (an explicit
+    ``session_id`` in the caller's metadata wins; otherwise the read-only
+    store behind ``/phone/threads``) and, when one is found, attaches that
+    session's declared device-route info — so the route/declare state is
+    available to the relay side and the phone from the payload alone.
+    """
+    md = metadata if isinstance(metadata, dict) else {}
+    context: Dict[str, Any] = {"chat_id": chat_id or _home_channel()}
+    session_id = md.get("session_id")
+    if isinstance(session_id, str) and session_id.strip():
+        session_id = session_id.strip()
+    else:
+        session_id = _thread_session_id(context["chat_id"])
+    if session_id:
+        context["session_id"] = session_id
+        route_info = _route_declare_info(session_id)
+        if route_info is not None:
+            context["device_route"] = route_info
+    return context
+
+
 def _build_message_payload(
     chat_id: Optional[str],
     content: str,
@@ -210,12 +329,17 @@ def _build_message_payload(
     also be supplied inside
     ``metadata["surfacing"]`` — send_message callers pass arbitrary
     metadata, so we lift it out if present.
+
+    ``metadata["session_context"]`` carries the chat's session/declare info
+    (see :func:`_session_context`) unless the caller supplied its own.
     """
     md = dict(metadata or {})
     surf = surfacing or md.pop("surfacing", None)
     resolved_title = title or md.pop("title", None) or _home_channel_name()
+    resolved_chat = chat_id or _home_channel()
+    md.setdefault("session_context", _session_context(resolved_chat, md))
     return {
-        "chat_id": chat_id or _home_channel(),
+        "chat_id": resolved_chat,
         "text": (content or "")[:MAX_MESSAGE_LENGTH],
         "title": resolved_title,
         "surfacing": surf,
@@ -237,6 +361,70 @@ def _replies_url_and_headers() -> tuple[str, Dict[str, str]]:
     if token:
         headers["Authorization"] = f"Bearer {token}"
     return f"{_relay_base_url()}{_RELAY_REPLIES_PATH}", headers
+
+
+# ── In-process relay lane (Option A) ─────────────────────────────────────────
+#
+# The relay runs in THIS process under the webapp host, so push/reply traffic
+# prefers calling :class:`RelayCore` directly — but only when its event loop
+# is discoverable (a live relay connection records it). No loop → the loopback
+# HTTP fallback above keeps working (served by the same webapp process).
+
+
+def _relay_core() -> Any:
+    try:
+        from .relay.core import current_core
+
+        return current_core()
+    except Exception:  # noqa: BLE001 - bare adapter/test environment
+        return None
+
+
+def _relay_loop(core: Any) -> Any:
+    if core is None:
+        return None
+    for conn in list(getattr(core, "_clients", None) or {}):
+        loop = getattr(conn, "_loop", None)
+        if loop is not None and not loop.is_closed():
+            return loop
+    return None
+
+
+async def _relay_lane(coro_factory: Any) -> "tuple[bool, Any]":
+    """Run ``coro_factory(core)`` on the relay's own event loop.
+
+    ``(False, None)`` when the in-process lane is unavailable (no core, no
+    discoverable loop) → the caller falls back to HTTP. Exceptions raised by
+    the coroutine itself propagate to the caller (mapped per call site).
+    """
+    core = _relay_core()
+    if core is None:
+        return False, None
+    loop = _relay_loop(core)
+    if loop is None:
+        return False, None
+    if asyncio.get_running_loop() is loop:
+        return True, await coro_factory(core)
+    coro = coro_factory(core)
+    try:
+        future = asyncio.run_coroutine_threadsafe(coro, loop)
+    except Exception:  # noqa: BLE001 - loop closed mid-flight
+        try:
+            coro.close()
+        except Exception:  # noqa: BLE001
+            pass
+        return False, None
+    return True, await asyncio.wrap_future(future)
+
+
+def _is_proactive_error(exc: BaseException) -> bool:
+    """A live-socket push failure (``ProactiveError``) — HTTP 502 parity: not
+    retryable. Anything else is a transient lane failure (retryable)."""
+    try:
+        from .relay.channels.proactive import ProactiveError
+    except Exception:  # noqa: BLE001 - bare environment
+        return False
+    return isinstance(exc, ProactiveError)
 
 
 def _safe_metadata(value: Any) -> Dict[str, Any]:
@@ -391,6 +579,32 @@ class PhoneAdapter(BasePlatformAdapter):  # type: ignore[misc,valid-type]
         backoff_idx = 0
 
         while self._running:
+            # In-process lane (Option A): drain the relay core's reply buffer
+            # on its own loop — take_replies long-polls exactly like this
+            # HTTP route does, so the cadence is unchanged.
+            try:
+                available, in_replies = await _relay_lane(
+                    lambda core: core.proactive.take_replies(_REPLY_POLL_TIMEOUT)
+                )
+            except asyncio.CancelledError:
+                return
+            except Exception as e:
+                available, in_replies = False, None
+                logger.debug(
+                    "[%s] in-process reply drain failed: %s — HTTP fallback",
+                    self.name, e,
+                )
+            if available:
+                backoff_idx = 0
+                for reply in (in_replies or []):
+                    if not self._running:
+                        return
+                    try:
+                        await self._dispatch_reply(reply)
+                    except Exception as e:
+                        logger.warning("[%s] failed to dispatch reply: %s", self.name, e)
+                continue
+
             client = self._http_client
             if client is None:
                 return
@@ -455,6 +669,11 @@ class PhoneAdapter(BasePlatformAdapter):  # type: ignore[misc,valid-type]
         if normalized is None:
             return
         chat_id = normalized["chat_id"]
+        # Session/route context for the conversation this reply continues —
+        # the same shape the outbound payload carries (see _session_context),
+        # so the route/declare info is available on the inbound event too.
+        metadata = dict(normalized["metadata"])
+        metadata.setdefault("session_context", _session_context(chat_id, metadata))
         source = self.build_source(
             chat_id=chat_id,
             chat_name=self._home_channel_name,
@@ -471,7 +690,7 @@ class PhoneAdapter(BasePlatformAdapter):  # type: ignore[misc,valid-type]
             "message_id": normalized["message_id"],
             "reply_to_message_id": normalized["reply_to"],
             "raw_message": reply,
-            "metadata": normalized["metadata"],
+            "metadata": metadata,
         }
         try:
             event = MessageEvent(**event_kwargs)
@@ -494,19 +713,41 @@ class PhoneAdapter(BasePlatformAdapter):  # type: ignore[misc,valid-type]
         reply_to: Optional[str] = None,
         metadata: Optional[Dict[str, Any]] = None,
     ) -> "SendResult":
-        """Forward a proactive message to the phone via the relay."""
+        """Forward a proactive message to the phone via the relay.
+
+        Primary lane: in-process ``RelayCore.proactive.push`` on the relay's
+        own loop (Option A — no HTTP hop). Fallback: loopback HTTP against
+        the webapp's plugin prefix.
+        """
         if not content or not content.strip():
             return SendResult(success=False, error="Refusing to send empty message")
 
+        payload = _build_message_payload(
+            chat_id, content, reply_to=reply_to, metadata=metadata
+        )
+
+        # In-process lane (Option A): push straight through the co-resident
+        # relay core; delivered or queued, same contract as POST /phone/message.
+        try:
+            available, result = await _relay_lane(
+                lambda core: core.proactive.push(payload)
+            )
+        except Exception as e:
+            retryable = not _is_proactive_error(e)
+            logger.warning("[%s] in-process relay push failed: %s", self.name, e)
+            return SendResult(
+                success=False, error=f"relay push failed: {e}", retryable=retryable
+            )
+        if available:
+            message_id = result.get("message_id") if isinstance(result, dict) else None
+            return SendResult(success=True, message_id=message_id or uuid.uuid4().hex[:12])
+
+        # HTTP fallback.
         client = self._http_client
         if client is None:
             return SendResult(
                 success=False, error="HTTP client not initialized", retryable=True
             )
-
-        payload = _build_message_payload(
-            chat_id, content, reply_to=reply_to, metadata=metadata
-        )
         url, headers = _relay_url_and_headers()
 
         try:
@@ -684,6 +925,25 @@ async def _standalone_send(
         return {"error": "phone platform disabled (set PHONE_ENABLED=1)"}
 
     payload = _build_message_payload(chat_id, message or "")
+    # In-process lane (Option A): a sender in the webapp/gateway process
+    # pushes straight through the relay core — no HTTP hop. httpx is only
+    # needed by the fallback below.
+    try:
+        available, result = await _relay_lane(
+            lambda core: core.proactive.push(payload)
+        )
+    except Exception as e:
+        return {"error": f"phone standalone send failed: relay push failed: {e}"}
+    if available:
+        if not isinstance(result, dict):
+            return {"error": "phone standalone send: relay push returned no result"}
+        return {
+            "success": True,
+            "platform": "phone",
+            "chat_id": payload["chat_id"],
+            "message_id": result.get("message_id") or uuid.uuid4().hex[:12],
+            "queued": bool(result.get("queued")),
+        }
     url, headers = _relay_url_and_headers()
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:

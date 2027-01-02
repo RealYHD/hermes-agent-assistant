@@ -7,6 +7,7 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import math
 import os
 import secrets
@@ -17,7 +18,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from aiohttp import web, WSMsgType
+from aiohttp import WSMessage, WSMsgType, web
+from starlette.websockets import WebSocket, WebSocketDisconnect, WebSocketState
 
 from ..voice_lab.expressions import VoiceExpression
 from ..voice_lab.metrics import MetricsRecorder
@@ -47,11 +49,18 @@ from .provider_options import (
 )
 from .voice_auth import AuthPrincipal, _bearer_from_request, require_voice_auth
 
+logger = logging.getLogger("hermes_relay.realtime_voice")
+
 DEFAULT_SAMPLE_RATE = 24000
 DEFAULT_CHANNELS = 1
 DEFAULT_SAMPLE_WIDTH = 2
 _TRUE_ENV_VALUES = {"1", "true", "yes", "on"}
 _XAI_OAUTH_DEFAULT_TTL_SECONDS = 21_600
+# Per-message cap for the voice upgrades — aiohttp's per-route
+# ``max_msg_size``. Starlette has no per-route equivalent (the host's
+# ``ws_max_size`` is a global 384 MiB), so the adapter below enforces it
+# app-side and closes ``1009`` on breach.
+_WS_MAX_BYTES = 2 * 1024 * 1024
 
 
 @dataclass(slots=True)
@@ -80,6 +89,140 @@ class _RelayXAIToken:
     access_token: str
     source: str
     base_url: str | None = None
+
+
+class StarletteVoiceSocket:
+    """An aiohttp ``web.WebSocketResponse``-shaped socket over a Starlette
+    ``WebSocket``.
+
+    The three ``/voice/*`` upgrade loops were written against aiohttp's
+    socket: ``async for msg in ws`` yielding ``WSMessage`` TEXT/BINARY frames
+    and ending on close/disconnect (aiohttp's ``__anext__`` raises
+    ``StopAsyncIteration`` on CLOSE/CLOSING/CLOSED), ``send_json`` /
+    ``send_str``, keyword-style ``close(code=…, message=…)``, plus ``closed``
+    and ``close_code``. This adapter reproduces exactly that surface so the
+    aiohttp and Starlette entries run one shared loop body.
+
+    Spike constraints applied here: **no heartbeat** (the host owns ping
+    globally and the router configures none), and the **per-message cap is
+    enforced app-side** — the host's ``ws_max_size`` is a global 384 MiB with
+    no Starlette per-route equivalent of aiohttp's ``max_msg_size``, so an
+    oversized frame closes ``1009`` instead of being silently accepted.
+    """
+
+    def __init__(
+        self,
+        websocket: WebSocket,
+        *,
+        max_msg_size: int = _WS_MAX_BYTES,
+    ) -> None:
+        self._ws = websocket
+        self._max_msg_size = max_msg_size
+        self._closed = False
+        self._close_code: int | None = None
+
+    @property
+    def closed(self) -> bool:
+        if self._closed:
+            return True
+        return (
+            self._ws.client_state is WebSocketState.DISCONNECTED
+            or self._ws.application_state is WebSocketState.DISCONNECTED
+        )
+
+    @property
+    def close_code(self) -> int | None:
+        return self._close_code
+
+    def __aiter__(self) -> "StarletteVoiceSocket":
+        return self
+
+    async def __anext__(self) -> WSMessage:
+        while True:
+            try:
+                message = await self._ws.receive()
+            except WebSocketDisconnect as exc:
+                # Peer disconnect raised as an exception (rather than the
+                # ``websocket.disconnect`` message): keep its close code so
+                # ``close_code == 1000``-style cleanup decisions match
+                # aiohttp, where a peer close sets the code too.
+                self._closed = True
+                code = getattr(exc, "code", None)
+                if self._close_code is None and isinstance(code, int):
+                    self._close_code = code
+                raise StopAsyncIteration from None
+            except (RuntimeError, OSError):
+                # Socket torn down under us (post-close receive race): the
+                # aiohttp loop ends its iteration the same way.
+                self._closed = True
+                raise StopAsyncIteration from None
+            kind = message.get("type")
+            if kind == "websocket.receive":
+                text = message.get("text")
+                if text is not None:
+                    if len(text.encode("utf-8")) > self._max_msg_size:
+                        logger.warning(
+                            "Voice WebSocket message over %d bytes — closing 1009",
+                            self._max_msg_size,
+                        )
+                        await self.close(code=1009, message=b"message too large")
+                        raise StopAsyncIteration
+                    return WSMessage(WSMsgType.TEXT, text, None)
+                payload = message.get("bytes")
+                if payload is not None:
+                    if len(payload) > self._max_msg_size:
+                        logger.warning(
+                            "Voice WebSocket message over %d bytes — closing 1009",
+                            self._max_msg_size,
+                        )
+                        await self.close(code=1009, message=b"message too large")
+                        raise StopAsyncIteration
+                    return WSMessage(WSMsgType.BINARY, payload, None)
+                continue
+            if kind in ("websocket.disconnect", "websocket.close", "websocket.error"):
+                self._closed = True
+                if self._close_code is None:
+                    code = message.get("code")
+                    if isinstance(code, int):
+                        self._close_code = code
+                raise StopAsyncIteration
+            # Anything else: keep reading, like aiohttp's receive() loop.
+
+    async def send_str(self, text: str) -> None:
+        if self.closed:
+            raise ConnectionResetError("Cannot write to closing transport")
+        try:
+            await self._ws.send_text(text)
+        except (RuntimeError, WebSocketDisconnect, OSError) as exc:
+            self._closed = True
+            raise ConnectionResetError("Cannot write to closing transport") from exc
+
+    async def send_json(self, data: Any) -> None:
+        await self.send_str(json.dumps(data))
+
+    async def close(self, code: int = 1000, message: bytes | str = b"") -> bool:
+        """aiohttp's ``close(code=…, message=…)``: RFC 6455 reason capped at
+        123 UTF-8 bytes; idempotent, ``False`` when already closed."""
+        if self._closed:
+            return False
+        self._closed = True
+        self._close_code = int(code or 1000)
+        if isinstance(message, (bytes, bytearray)):
+            reason = bytes(message).decode("utf-8", "replace")
+        else:
+            reason = str(message or "")
+        reason = reason.encode("utf-8")[:123].decode("utf-8", "replace")
+        try:
+            await self._ws.close(code=self._close_code, reason=reason or None)
+        except (RuntimeError, WebSocketDisconnect, OSError):
+            pass  # peer already gone
+        return True
+
+
+#: The socket surface the voice upgrade loops run against: aiohttp's
+#: ``WebSocketResponse`` (``create_app`` and its tests) or
+#: :class:`StarletteVoiceSocket` (the in-process Starlette router).
+VoiceSocket = web.WebSocketResponse | StarletteVoiceSocket
 
 
 class RealtimeVoiceHandler:
@@ -228,7 +371,11 @@ class RealtimeVoiceHandler:
             return bool(device_id) and device_id == session.auth_session_device_id
         return hmac.compare_digest(_token_hash(bearer_token), session.auth_token_hash or "")
 
-    async def handle_ws(self, request: web.Request) -> web.StreamResponse:
+    async def _ws_prepare(self, request: web.Request) -> RealtimeVoiceSession:
+        """Pre-upgrade validation shared by the aiohttp and Starlette
+        entries. Runs before either handshake, so every failure still answers
+        as plain HTTP (404/403), exactly like the aiohttp route did when it
+        raised before ``ws.prepare``."""
         if not self.enabled:
             raise web.HTTPNotFound(text="realtime voice is disabled")
         principal = await require_voice_auth(request, "voice:realtime")
@@ -239,9 +386,29 @@ class RealtimeVoiceHandler:
             raise web.HTTPNotFound(text="unknown realtime voice session")
         if not self._auth_matches_session(session, principal, _bearer_from_request(request)):
             raise web.HTTPForbidden(text="realtime voice session belongs to another principal")
+        return session
 
+    async def handle_ws(self, request: web.Request) -> web.StreamResponse:
+        session = await self._ws_prepare(request)
         ws = web.WebSocketResponse(heartbeat=20.0, max_msg_size=2 * 1024 * 1024)
         await ws.prepare(request)
+        await self._ws_loop(ws, session)
+        return ws
+
+    async def handle_ws_starlette(
+        self,
+        websocket: WebSocket,
+        request: web.Request,
+    ) -> None:
+        """The in-process router's entry: same prechecks, then a plain accept
+        (no heartbeat — the host owns ping globally) and the same loop over
+        the aiohttp-shaped adapter socket."""
+        session = await self._ws_prepare(request)
+        await websocket.accept()
+        ws = StarletteVoiceSocket(websocket, max_msg_size=_WS_MAX_BYTES)
+        await self._ws_loop(ws, session)
+
+    async def _ws_loop(self, ws: VoiceSocket, session: RealtimeVoiceSession) -> None:
         await self._send(ws, session, self._ready_event(session))
 
         input_audio_bytes = 0
@@ -288,7 +455,6 @@ class RealtimeVoiceHandler:
             if running is not None and not running.done():
                 running.cancel()
             self._log(session, "voice.session.closed")
-        return ws
 
     @property
     def enabled(self) -> bool:
@@ -353,7 +519,7 @@ class RealtimeVoiceHandler:
 
     async def _handle_input_audio(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeVoiceSession,
         payload: dict[str, Any],
         previous_bytes: int,
@@ -378,7 +544,7 @@ class RealtimeVoiceHandler:
 
     async def _run_response(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeVoiceSession,
         payload: dict[str, Any],
         input_audio_bytes: int,
@@ -607,7 +773,7 @@ class RealtimeVoiceHandler:
 
     async def _send(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeVoiceSession,
         event: dict[str, Any],
     ) -> None:
@@ -617,7 +783,7 @@ class RealtimeVoiceHandler:
 
     async def _send_error(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeVoiceSession,
         message: str,
         **data: Any,

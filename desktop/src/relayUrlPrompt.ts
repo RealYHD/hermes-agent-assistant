@@ -12,7 +12,8 @@
 // Validation: ws:// or wss:// scheme followed by at least one non-whitespace
 // char. We intentionally don't do stricter host/port parsing here — the
 // transport layer's TLS probe will catch malformed URLs with a clearer error
-// ("TOFU probe failed: ENOTFOUND host") than a regex rejection would.
+// ("TOFU probe failed: ENOTFOUND host") than a regex rejection would. A URL
+// with no path gets the Dashboard transport path filled in (normalizeRelayUrl).
 //
 // Output discipline: every prompt line goes to stderr, not stdout. Keeps
 // `hermes-relay "hi" > out.txt` clean — only the assistant's reply lands in
@@ -20,6 +21,7 @@
 
 import { createInterface } from 'node:readline/promises'
 
+import { DASHBOARD_TRANSPORT_PATH } from './endpoint.js'
 import { getActiveDesktopRelayUrl } from './desktopConfig.js'
 import { renderLogo } from './lib/logo.js'
 import { listSessions } from './remoteSessions.js'
@@ -28,24 +30,24 @@ const URL_RE = /^wss?:\/\/\S+$/
 
 export const isValidRelayUrl = (raw: string): boolean => URL_RE.test(raw.trim())
 
-/** Default relay WSS port — matches the server's listen port. */
-export const DEFAULT_RELAY_PORT = 8767
-
 /**
- * Fill in the default relay port when the user typed a bare host. Scoped to
- * `ws://` ONLY: a `wss://` URL is almost always a reverse-proxy / Tailscale
- * Serve front on the implied :443, so appending :8767 there would break it.
- * Plain `ws://host` is the LAN-direct case that wants :8767. Returns `added`
- * so the caller can surface the substitution instead of doing it silently.
+ * Fill in the Dashboard transport path when the user typed a bare host.
+ * The Relay no longer owns a listener port — it is served in-process by the
+ * webapp host under the Dashboard plugin ingress — so `wss://dash.example`
+ * becomes `wss://dash.example/api/plugins/hermes-relay/transport`. Any
+ * explicit port is kept: a LAN/`ws://` dashboard still carries its own
+ * listener port, and only the path was missing. Returns `added` so the
+ * caller can surface the substitution instead of doing it silently.
  */
 export function normalizeRelayUrl(raw: string): { url: string; added: boolean } {
   const trimmed = raw.trim()
   try {
     const u = new URL(trimmed)
-    if (!u.port && u.protocol === 'ws:') {
-      u.port = String(DEFAULT_RELAY_PORT)
-      // URL.toString() adds a trailing slash for empty paths — strip it so the
-      // stored form stays tidy (ws://host:8767, not ws://host:8767/).
+    const path = u.pathname.replace(/\/+$/, '')
+    if ((u.protocol === 'ws:' || u.protocol === 'wss:') && path === '') {
+      u.pathname = DASHBOARD_TRANSPORT_PATH
+      // URL.toString() adds a trailing slash for empty paths — strip it so
+      // the stored form stays tidy (no trailing `/` after the transport path).
       return { url: u.toString().replace(/\/$/, ''), added: true }
     }
     return { url: trimmed, added: false }
@@ -77,7 +79,8 @@ export async function promptForRelayUrl(
 ): Promise<string> {
   if (!process.stdin.isTTY) {
     throw new Error(
-      'No TTY for interactive URL entry. Pass --remote ws://host:port, ' +
+      'No TTY for interactive URL entry. Pass --remote wss://dashboard.example' +
+        `${DASHBOARD_TRANSPORT_PATH}, ` +
         'set HERMES_RELAY_URL, or use --pair-qr with a full QR payload.'
     )
   }
@@ -89,7 +92,7 @@ export async function promptForRelayUrl(
   })
 
   try {
-    const banner = opts.banner ?? 'Relay URL (ws:// or wss://)'
+    const banner = opts.banner ?? `Relay URL (wss://dashboard…${DASHBOARD_TRANSPORT_PATH})`
     process.stderr.write(`\n${banner}\n`)
 
     const maxAttempts = opts.maxAttempts ?? 3
@@ -106,13 +109,14 @@ export async function promptForRelayUrl(
       if (isValidRelayUrl(trimmed)) {
         const norm = normalizeRelayUrl(trimmed)
         if (norm.added) {
-          process.stderr.write(`  (no port given — using :${DEFAULT_RELAY_PORT})\n`)
+          process.stderr.write(`  (no transport path — using ${DASHBOARD_TRANSPORT_PATH})\n`)
         }
         return norm.url
       }
 
       process.stderr.write(
-        `  invalid — need ws://host:port or wss://host:port. ` +
+        `  invalid — need wss://dashboard.example${DASHBOARD_TRANSPORT_PATH} ` +
+          `(or a ws:// URL with its own port). ` +
           `Got "${trimmed.slice(0, 60)}${trimmed.length > 60 ? '…' : ''}".\n`
       )
     }
@@ -173,8 +177,8 @@ export async function resolveFirstRunUrl(
   if (opts.nonInteractive) {
     if (urls.length === 0) {
       throw new Error(
-        'no relay URL and no stored sessions. Pass --remote ws://host:port or ' +
-          're-run interactively to be prompted.'
+        'no relay URL and no stored sessions. Pass --remote wss://dashboard.example' +
+          `${DASHBOARD_TRANSPORT_PATH} or re-run interactively to be prompted.`
       )
     }
     throw new Error(
@@ -185,8 +189,8 @@ export async function resolveFirstRunUrl(
 
   if (!process.stdin.isTTY) {
     throw new Error(
-      'no relay URL and no TTY. Pass --remote ws://host:port, set HERMES_RELAY_URL, ' +
-        'or use --pair-qr.'
+      'no relay URL and no TTY. Pass --remote wss://dashboard.example' +
+        `${DASHBOARD_TRANSPORT_PATH}, set HERMES_RELAY_URL, or use --pair-qr.`
     )
   }
 
@@ -219,7 +223,7 @@ export async function resolveFirstRunUrl(
 
       if (raw === 'n' || raw === 'new') {
         rl.close()
-        return promptForRelayUrl({ banner: 'New relay URL (ws:// or wss://)' })
+        return promptForRelayUrl({ banner: `New relay URL (wss://dashboard…${DASHBOARD_TRANSPORT_PATH})` })
       }
 
       const idx = Number.parseInt(raw, 10)

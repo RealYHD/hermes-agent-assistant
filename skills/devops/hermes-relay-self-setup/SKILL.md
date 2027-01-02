@@ -15,7 +15,7 @@ metadata:
 
 # Hermes-Relay Self-Setup
 
-[Hermes-Relay](https://github.com/Codename-11/hermes-relay) is a native Android client for the Hermes AI agent platform. It ships a Python plugin (relay server + tools + skills) that runs alongside hermes-agent on the host, plus a Kotlin Compose Android app that talks to it. This skill is the canonical, agent-readable setup recipe — it covers fresh installs, updates, verification, pairing, troubleshooting, and uninstallation.
+[Hermes-Relay](https://github.com/Codename-11/hermes-relay) is a native Android client for the Hermes AI agent platform. It ships a Python plugin (in-process relay + tools + skills) that runs inside the hermes-agent webapp host under `/api/plugins/hermes-relay` — there is no standalone `:8767` server — plus a Kotlin Compose Android app that talks to it. This skill is the canonical, agent-readable setup recipe — it covers fresh installs, updates, verification, pairing, troubleshooting, and uninstallation.
 
 ## When to Use
 
@@ -70,15 +70,16 @@ Same command. The installer is idempotent — it detects an existing clone, fast
 
 After install completes, run these checks in order. Stop and report if any fail.
 
-1. **Relay health endpoint** (unauthenticated, fastest signal):
+1. **Relay health endpoint** (fastest signal):
    ```bash
-   curl -s http://localhost:8767/health
+   curl -s http://localhost:9119/api/plugins/hermes-relay/transport/health
    ```
+   On hosts that provision a session token, add `-H "X-Hermes-Session-Token: $HERMES_DASHBOARD_SESSION_TOKEN"` — a `401` means the header is needed.
    Expect: `200 OK` with a JSON body containing `"status": "ok"` and a non-blank `"version"`.
 
 2. **Status endpoint** (loopback only, expects no phone yet on a fresh install):
    ```bash
-   curl -s http://localhost:8767/bridge/status
+   curl -s http://localhost:9119/api/plugins/hermes-relay/bridge/status
    ```
    Expect: `503` + `{"phone_connected": false, "error": "no phone connected"}` until a phone has paired and pushed a status envelope.
 
@@ -94,11 +95,17 @@ After install completes, run these checks in order. Stop and report if any fail.
    ```
    Expect: `plugin OK` with no `ModuleNotFoundError`.
 
-5. **Systemd service running** (if installed as a user service):
+5. **Webapp serving the relay** (the relay is in-process — there is no
+   `hermes-relay.service` unit to check):
    ```bash
-   systemctl --user is-active hermes-relay.service
+   systemctl --user is-active hermes-gateway || systemctl --user is-active hermes-dashboard
    ```
-   Expect: `active`.
+   Expect: `active`. A leftover `hermes-relay.service` unit from an older install is inert; a re-run of `install.sh` removes it:
+   ```bash
+   systemctl --user disable --now hermes-relay.service
+   rm -f ~/.config/systemd/user/hermes-relay.service
+   systemctl --user daemon-reload
+   ```
 
 If any check fails, jump to the relevant entry in the **Troubleshooting** section below.
 
@@ -186,16 +193,12 @@ Or re-run the installer with `HERMES_RELAY_RESTART_GATEWAY=1` to do this automat
 ### Pairing rate-limited
 The relay clears all rate-limit blocks on `/pairing/register`. Re-run `hermes-pair` and the previous block lifts.
 
-### Relay won't start as a systemd service
-Check the journal:
+### Relay not coming up
+There is no relay process to start — the relay runs in-process inside the webapp host. Check the webapp journal:
 ```bash
-journalctl --user -u hermes-relay -n 30 --no-pager
+journalctl --user -u hermes-dashboard -n 30 --no-pager
 ```
-Most common cause: another `python -m plugin.relay` instance is holding port 8767. Fix:
-```bash
-pkill -f 'python -m plugin.relay'
-systemctl --user restart hermes-relay
-```
+Most common cause: the webapp is down or the plugin is disabled. Fix: start the webapp (`hermes dashboard` or the gateway) and confirm the plugin is enabled, then re-check `curl -s http://localhost:9119/api/plugins/hermes-relay/transport/health`. A leftover `hermes-relay.service` unit from an older install is inert — remove it rather than starting it.
 
 ### `phone_connected: false` plus `last_seen_seconds_ago: null`
 No phone has ever pushed a status envelope to this relay process. This is the normal pre-pairing state — pair a phone first.
@@ -207,7 +210,7 @@ Check that the bridge is enabled AND the relevant permission is granted. Use `he
 
 After install + pair, confirm all of the following before declaring the setup complete:
 
-1. `curl -s http://localhost:8767/health` returns `200` + valid JSON
+1. `curl -s http://localhost:9119/api/plugins/hermes-relay/transport/health` returns `200` + valid JSON (add the `X-Hermes-Session-Token` header if you get a `401`)
 2. `hermes-status` returns `phone_connected: yes` with the user's device name
 3. The user can send a test chat message from the Android app and receive a streaming response
 4. The agent can successfully call `android_phone_status()` from a Hermes chat and receive a structured payload (this verifies the gateway has re-imported the plugin tools)

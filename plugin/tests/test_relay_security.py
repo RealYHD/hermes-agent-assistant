@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import argparse
 import io
+import json
+import os
 import types
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from typing import Any
 from unittest.mock import patch
 
 from aiohttp import web
@@ -182,6 +185,145 @@ class RelayInsecureApiKeyCliTests(unittest.TestCase):
 
         self.assertEqual(ctx.exception.code, 1)
         self.assertIn("relay down", err.getvalue())
+
+
+class _FakeResponse:
+    """Minimal context-manager stand-in for urllib's response object."""
+
+    def __init__(self, payload: bytes) -> None:
+        self._payload = payload
+
+    def __enter__(self) -> "_FakeResponse":
+        return self
+
+    def __exit__(self, *exc: object) -> bool:
+        return False
+
+    def read(self) -> bytes:
+        return self._payload
+
+
+class RelaySecurityIngressRequestTests(unittest.TestCase):
+    """The DEFAULT (ingress) target of ``_relay_security_request``.
+
+    The CLI tests above mock this helper wholesale, so under Option A the
+    only branch a real ``hermes relay insecure-api-key`` runs — the
+    dashboard-plugin-ingress branch (``port is None``) — had zero
+    coverage. Upstream's dashboard auth middleware 401s every ``/api/*``
+    request outside ``PUBLIC_API_PATHS`` that lacks the session token
+    (``X-Hermes-Session-Token``), so the header must be attached on both
+    the status GET and the toggle PATCH.
+    """
+
+    def test_default_ingress_request_attaches_session_token(self) -> None:
+        from plugin.pair import RELAY_PLUGIN_PREFIX, _relay_plugin_http_base
+
+        ingress_url = f"{_relay_plugin_http_base()}{RELAY_PLUGIN_PREFIX}/relay/security"
+
+        for desired in (None, True, False):
+            with self.subTest(allow_insecure_api_bearer=desired):
+                captured: dict[str, Any] = {}
+
+                def fake_urlopen(req, timeout=None):
+                    captured["req"] = req
+                    captured["timeout"] = timeout
+                    return _FakeResponse(
+                        b'{"ok": true, "allow_insecure_api_bearer": false}'
+                    )
+
+                with patch(
+                    "plugin.pair._session_token_headers",
+                    return_value={"X-Hermes-Session-Token": "test-session-token"},
+                ), patch("urllib.request.urlopen", side_effect=fake_urlopen):
+                    result = cli._relay_security_request(
+                        host="127.0.0.1",
+                        port=None,
+                        allow_insecure_api_bearer=desired,
+                    )
+
+                req = captured["req"]
+                headers = {k.lower(): v for k, v in req.headers.items()}
+                self.assertEqual(
+                    headers.get("x-hermes-session-token"),
+                    "test-session-token",
+                    "ingress request must carry the dashboard session token",
+                )
+                self.assertEqual(req.full_url, ingress_url)
+                self.assertEqual(
+                    req.get_method(), "PATCH" if desired is not None else "GET"
+                )
+                if desired is not None:
+                    self.assertEqual(headers.get("content-type"), "application/json")
+                    self.assertEqual(
+                        json.loads(req.data.decode("utf-8")),
+                        {"allow_insecure_api_bearer": desired},
+                    )
+                self.assertTrue(result["ok"])
+
+    def test_legacy_direct_request_keeps_working_without_token(self) -> None:
+        captured: dict[str, Any] = {}
+
+        def fake_urlopen(req, timeout=None):
+            captured["req"] = req
+            return _FakeResponse(b'{"ok": true, "allow_insecure_api_bearer": true}')
+
+        with patch(
+            "plugin.pair._session_token_headers",
+            side_effect=AssertionError("legacy direct path must not need the token"),
+        ), patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            result = cli._relay_security_request(
+                host="127.0.0.1",
+                port=8767,
+                allow_insecure_api_bearer=None,
+            )
+
+        req = captured["req"]
+        self.assertEqual(req.full_url, "http://127.0.0.1:8767/relay/security")
+        self.assertNotIn(
+            "x-hermes-session-token", {k.lower() for k in req.headers}
+        )
+        self.assertTrue(result["ok"])
+
+
+class RelayInsecureApiKeyDefaultOutputTests(unittest.TestCase):
+    """Default-mode (port=None) command output and target selection."""
+
+    def test_default_mode_prints_ingress_base_not_none_port(self) -> None:
+        from plugin.pair import _relay_plugin_http_base
+
+        def fake_request(**kwargs):
+            return {"ok": True, "allow_insecure_api_bearer": True}
+
+        for state in ("status", "on", "off"):
+            with self.subTest(state=state):
+                # Force the Option A default: no explicit port, no
+                # RELAY_PORT legacy opt-in from the ambient environment.
+                with patch.dict(os.environ, {"RELAY_PORT": ""}), patch.object(
+                    cli, "_relay_security_request", side_effect=fake_request
+                ):
+                    out = io.StringIO()
+                    with redirect_stdout(out):
+                        cli.relay_insecure_api_key_command(_args(state=state, port=None))
+
+                text = out.getvalue()
+                self.assertNotIn(
+                    ":None",
+                    text,
+                    "default mode must not print a meaningless :None port",
+                )
+                self.assertIn(_relay_plugin_http_base(), text)
+                self.assertIn("enabled", text)
+
+    def test_explicit_port_still_prints_host_and_port(self) -> None:
+        def fake_request(**kwargs):
+            return {"ok": True, "allow_insecure_api_bearer": False}
+
+        with patch.object(cli, "_relay_security_request", side_effect=fake_request):
+            out = io.StringIO()
+            with redirect_stdout(out):
+                cli.relay_insecure_api_key_command(_args(port=8767))
+
+        self.assertIn("on 127.0.0.1:8767", out.getvalue())
 
 
 if __name__ == "__main__":

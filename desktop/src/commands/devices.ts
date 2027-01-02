@@ -1,15 +1,15 @@
 // devices — server-side paired-device management.
 //
-// The relay exposes three HTTP endpoints (not WSS) for session management:
+// The relay exposes three HTTP endpoints for session management, reached
+// through the Dashboard plugin ingress at `<transport base>/<route>`:
 //   GET    /sessions                list all paired devices
 //   DELETE /sessions/{token_prefix} revoke one
 //   PATCH  /sessions/{token_prefix} extend TTL / change grants
 //
-// These live on the same port as the WSS endpoint (default 8767). Auth is
-// `Authorization: Bearer <session_token>`. For local dashboards the server
-// accepts loopback traffic without a bearer (plugin/relay/server.py:646+),
-// but from a remote CLI we always need the token — pulled from the local
-// session store.
+// Auth: the same stored session token rides `X-Hermes-Relay-Session` (the
+// ingress contract — it re-derives the upstream bearer from that header)
+// and `Authorization: Bearer` (a directly exposed relay reads only that),
+// so one token works against either shape. See `relaySessionHeaders`.
 //
 // Subcommand shape (mirrors Android's "Relay Sessions" screen):
 //   hermes-relay devices                      list
@@ -28,6 +28,7 @@ import { formatError } from '../lib/hints.js'
 import { renderTable } from '../lib/table.js'
 import { theme as makeTheme } from '../lib/theme.js'
 import { printUsage, unknownSubcommand, type UsageSpec } from '../lib/usage.js'
+import { relayHttpBase, relaySessionHeaders } from '../relayHttp.js'
 import { getSession, listSessions } from '../remoteSessions.js'
 
 const DEFAULT_EXTEND_TTL_SECONDS = 24 * 3600
@@ -78,20 +79,11 @@ interface SessionsListResponse {
   sessions?: ServerSession[]
 }
 
-/** Convert a ws://host:port URL to http://host:port for the sessions HTTP API.
- * The relay serves both on the same port, so the host:port swap is the whole
- * transform. `wss://` → `https://`, `ws://` → `http://`. */
-function wsToHttp(url: string): string {
-  const trimmed = url.trim()
-  if (trimmed.startsWith('wss://')) {
-    return 'https://' + trimmed.slice('wss://'.length)
-  }
-  if (trimmed.startsWith('ws://')) {
-    return 'http://' + trimmed.slice('ws://'.length)
-  }
-  // Already http(s) — leave alone.
-  return trimmed
-}
+/** Convert a Relay URL (Dashboard ingress base or direct listener) to the
+ * HTTP base its routes hang off. Both shapes keep their path — for the
+ * ingress that is what lands `<base>/sessions` on the `/transport/sessions`
+ * proxy; see `relayHttpBase` for the terminal-segment normalization. */
+const wsToHttp = relayHttpBase
 
 async function resolveRemoteAndToken(
   args: ParsedArgs
@@ -122,7 +114,7 @@ async function resolveRemoteAndToken(
   } else if (urls.length === 1) {
     url = urls[0]!
   } else if (urls.length === 0) {
-    throw new Error('No paired relays. Run `hermes-relay pair --remote ws://host:port` first.')
+    throw new Error('No paired relays. Run `hermes-relay pair --remote wss://dashboard.example/api/plugins/hermes-relay/transport` first.')
   } else {
     throw new Error(
       `Multiple paired relays; pass --remote to pick one (${urls.join(', ')}).`
@@ -142,7 +134,7 @@ async function jsonFetch(
   init: { method: 'GET' | 'DELETE' | 'PATCH'; body?: unknown } = { method: 'GET' }
 ): Promise<{ status: number; body: unknown }> {
   const headers: Record<string, string> = {
-    Authorization: `Bearer ${token}`,
+    ...relaySessionHeaders(token),
     Accept: 'application/json'
   }
   if (init.body !== undefined) {

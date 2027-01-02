@@ -16,9 +16,12 @@ Environment overrides:
   HERMES_RELAY_DIR            Hermes-Relay checkout
   HRUI_UNITS                  Space-separated systemd user units
   HRUI_HEALTH_URLS            Space-separated HTTP health URLs
+  HERMES_DASHBOARD_SESSION_TOKEN
+                              Optional dashboard session token used for /api/*
+                              probes (plain value or upstream's file: prefix)
   HRUI_EXPECTED_HERMES_REV    Exact hermes-agent revision required in strict mode
   HRUI_EXPECTED_RELAY_REV     Exact Hermes-Relay revision required in strict mode
-  HRUI_EXPECTED_RELAY_VERSION Relay version required from /health in strict mode
+  HRUI_EXPECTED_RELAY_VERSION Relay version required from the transport /health in strict mode
   HRUI_CUTOVER_EPOCH          Earliest allowed service start epoch in strict mode
   HRUI_LOG_SINCE              journalctl --since value (default: -2 hours)
   HRUI_DB_MAX_DEPTH           Database inventory depth (default: 5)
@@ -40,7 +43,19 @@ esac
 hermes_home="${HERMES_HOME:-$HOME/.hermes}"
 agent_dir="${HERMES_AGENT_DIR:-$hermes_home/hermes-agent}"
 relay_dir="${HERMES_RELAY_DIR:-$hermes_home/hermes-relay}"
-health_urls="${HRUI_HEALTH_URLS:-http://127.0.0.1:9119/api/health http://127.0.0.1:8767/health http://127.0.0.1:8648/health}"
+# The relay is served in-process by the webapp host: its health surface is the
+# Dashboard transport facade (the standalone 127.0.0.1:8767 listener is retired).
+health_urls="${HRUI_HEALTH_URLS:-http://127.0.0.1:9119/api/health http://127.0.0.1:9119/api/plugins/hermes-relay/transport/health http://127.0.0.1:8648/health}"
+# /api/plugins/* sits behind the dashboard auth gate. Hosts that provision
+# HERMES_DASHBOARD_SESSION_TOKEN (plain value or upstream's file: prefix) get
+# authenticated through the loopback gate with the X-Hermes-Session-Token
+# header; without it the transport health URL reports 401 in strict mode.
+dashboard_session_token="${HERMES_DASHBOARD_SESSION_TOKEN:-}"
+case "$dashboard_session_token" in
+  file:*)
+    dashboard_session_token="$(cat "${dashboard_session_token#file:}" 2>/dev/null | tr -d '\r\n' || true)"
+    ;;
+esac
 log_since="${HRUI_LOG_SINCE:--2 hours}"
 db_max_depth="${HRUI_DB_MAX_DEPTH:-5}"
 failures=0
@@ -250,7 +265,11 @@ fi
 section "health"
 if command -v curl >/dev/null 2>&1; then
   for url in $health_urls; do
-    response="$(curl -sS --max-time 8 -w $'\n%{http_code}' "$url" || true)"
+    if [ -n "$dashboard_session_token" ]; then
+      response="$(curl -sS --max-time 8 -H "X-Hermes-Session-Token: $dashboard_session_token" -w $'\n%{http_code}' "$url" || true)"
+    else
+      response="$(curl -sS --max-time 8 -w $'\n%{http_code}' "$url" || true)"
+    fi
     code="${response##*$'\n'}"
     body="${response%$'\n'*}"
     printf 'url=%s status=%s body=' "$url" "${code:-000}"
@@ -259,7 +278,7 @@ if command -v curl >/dev/null 2>&1; then
     if [ "$strict" -eq 1 ] && [[ ! "$code" =~ ^2 ]]; then
       fail "$url health request returned ${code:-000}"
     fi
-    if [ "$strict" -eq 1 ] && [ -n "${HRUI_EXPECTED_RELAY_VERSION:-}" ] && [[ "$url" == *":8767/"* ]]; then
+    if [ "$strict" -eq 1 ] && [ -n "${HRUI_EXPECTED_RELAY_VERSION:-}" ] && [[ "$url" == *"/api/plugins/hermes-relay/transport/health"* ]]; then
       if ! grep -Eq '"version"[[:space:]]*:[[:space:]]*"'"$HRUI_EXPECTED_RELAY_VERSION"'"' <<<"$body"; then
         fail "Relay health does not report version $HRUI_EXPECTED_RELAY_VERSION"
       fi

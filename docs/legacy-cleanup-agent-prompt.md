@@ -66,8 +66,9 @@ If the clone is already gone:
 Reinstall Relay through the plugin manager when requested:
 1. Run `hermes plugins install Codename-11/hermes-relay/plugin --enable`.
 2. Run `hermes relay doctor`.
-3. Start Relay only if power features are wanted:
-   `hermes relay start --no-ssl`
+3. Start the webapp if power features are wanted — the relay runs
+   in-process with it (`hermes relay start` is retired):
+   `hermes dashboard`
 4. Generate a QR or manual code:
    `hermes pair`
    or `hermes pair --register-code <code>`

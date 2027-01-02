@@ -26,7 +26,7 @@ Invoke this skill when any of the following happens:
 - User is setting up the Hermes-Relay Android app for the first time, or re-pairing after uninstall / token loss.
 - User reports terminal tab asking for a pairing code (the app needs a fresh relay code embedded in a QR).
 
-Do NOT use this skill to start or install the relay server itself — that is a prerequisite. Reference `hermes relay start` and stop.
+Do NOT use this skill to start the relay — that is a prerequisite. The relay runs in-process under the webapp host, so start the webapp (`hermes dashboard` or the gateway); `hermes relay start` is retired and only prints *in-process, served by the webapp*.
 
 ### Dashboard alternative
 
@@ -36,7 +36,7 @@ Operators with the Hermes dashboard open can also mint the same QR from the web 
 
 1. **Hermes-Relay plugin installed and enabled.** Verify with `hermes pair --help`. If the command is unavailable, run `hermes plugins install Codename-11/hermes-relay/plugin --enable`. Use the full `install.sh` path instead only when the host also needs the relay service, editable package, and shell shims.
 2. **Dashboard/Gateway reachable** at its configured origin for standard Chat, Manage, and voice. The API server is required only when explicitly including API-only compatibility; `plugin.pair` reads optional API configuration from the Hermes configuration/environment.
-3. **Relay server running** on `RELAY_HOST:RELAY_PORT` (default `0.0.0.0:8767`) if the user wants terminal/bridge channels. The Relay may stay host-internal: current Android pairing normally reaches it through the Dashboard's same-origin plugin transport. Tailscale Serve normally exposes dedicated HTTPS `10443` and proxies the host-local Dashboard on `9119`; a raw LAN/tailnet route may reach `9119` directly. Listener `443` is an advanced explicit override only when it is free. Without a live relay, the QR will configure chat only.
+3. **Webapp running with the plugin enabled** (the relay is served in-process under `/api/plugins/hermes-relay` — there is no `RELAY_HOST:RELAY_PORT`) if the user wants terminal/bridge channels. The Relay may stay host-internal: current Android pairing normally reaches it through the Dashboard's same-origin plugin transport. Tailscale Serve normally exposes dedicated HTTPS `10443` and proxies the host-local Dashboard on `9119`; a raw LAN/tailnet route may reach `9119` directly. Listener `443` is an advanced explicit override only when it is free. Without a live relay, the QR will configure chat only.
 4. **Check optional host capabilities.** Standard Dashboard setup and QR generation are independent of PTY support. Terminal requires the supported POSIX backend; do not present a Windows host as terminal-capable merely because pairing succeeded.
 
 ## Procedure
@@ -50,7 +50,7 @@ or change it. Re-check until the requested listener is active, then use
 Dashboard sign-in, and Chat readiness are separate steps; never learn a pin from
 an untrusted health response or downgrade the route after a TLS failure.
 
-1. **Probe the relay** — `curl -sf http://127.0.0.1:8767/health` (or `$RELAY_PORT`). If it returns 200, Relay is up; that alone does not prove Dashboard sign-in or Gateway readiness. If it fails, standard setup can still use Dashboard's **Connect mobile app** QR. Optional Relay pairing requires a running Relay. Do not offer API-only as automatic recovery for a Gateway connection, and do not start Relay unless the user asks.
+1. **Probe the relay** — `curl -sf http://127.0.0.1:9119/api/plugins/hermes-relay/transport/health` (or `$DASHBOARD_PORT`). Add `-H "X-Hermes-Session-Token: $HERMES_DASHBOARD_SESSION_TOKEN"` on hosts that provision it — a `401` means the header is needed. If it returns 200, Relay is up; that alone does not prove Dashboard sign-in or Gateway readiness. If it fails, standard setup can still use Dashboard's **Connect mobile app** QR. Optional Relay pairing requires the plugin ingress to be live. Do not offer API-only as automatic recovery for a Gateway connection, and do not start the webapp unless the user asks.
 
 2. **Generate the QR** — run via the `terminal` tool:
 
@@ -72,7 +72,7 @@ an untrusted health response or downgrade the route after a TLS failure.
    `9119`, or advertise the HTTPS `10443` listener when Tailscale Serve maps it
    to local Dashboard `9119`. HTTPS `443` is used only after the operator
    explicitly selects that advanced listener and confirms it is free. Never
-   substitute the API server URL or infer public port `8767`.
+   substitute the API server URL or infer a direct Relay port — none exists.
 
    On a full-relay or legacy editable install where an older Hermes host cannot register plugin CLI commands, use the Hermes venv explicitly:
 
@@ -89,7 +89,7 @@ an untrusted health response or downgrade the route after a TLS failure.
    - `--mode {auto,lan,tailscale,public}` — endpoint discovery mode (ADR 24). Default `auto` probes LAN + Tailscale (if the helper is installed) + `--public-url` (if passed) and bakes them into the QR as an ordered candidate list so the phone switches networks automatically. Each normal candidate uses its Dashboard origin plus `/api/plugins/hermes-relay/transport`; `lan` / `tailscale` / `public` emit just that role. Example: `python -m plugin.pair --mode auto --public-url https://hermes.example.com`.
    - `--public-url <url>` — public **Dashboard origin** for a reverse proxy / Cloudflare Tunnel. Must be `http://` or `https://`; an external HTTPS Dashboard such as `https://hermes.example.com` keeps Relay on that same authority and plugin transport path. It does not imply or expose public port `8767`.
    - `--prefer <role>` — promote the named role to priority 0 in the endpoint list. Open vocab — commonly `lan` / `tailscale` / `public`. Useful when the user wants to force a specific path during testing without re-ordering defaults. Example: `python -m plugin.pair --mode auto --prefer tailscale` emits all detected modes but with Tailscale as the first-probed endpoint. Warns (non-fatal) if the named role isn't detected.
-   - `--legacy-direct-relay` — also advertise the direct Relay port for older Hermes Relay Desktop CLI/UI clients, which cannot yet authenticate through Dashboard WebSocket ingress. Use only when pairing one of those clients and when that direct route is deliberately reachable; do not use it for normal Android pairing or infer it from a public Dashboard URL.
+   - `--legacy-direct-relay` — legacy flag from the retired direct-Relay era. Nothing publishes a direct `:8767` route anymore, so it has no effect on a current host; pair Desktop CLI/UI clients through the Dashboard WebSocket ingress instead.
    - `--register-code <code>` — **manual fallback**. Skip QR rendering entirely and just pre-register a 6-char code the user is reading off the phone screen. See "Manual fallback" below.
 
 4. **Show the output verbatim.** `plugin.pair` prints, in order:
@@ -164,7 +164,7 @@ Pass `--transport-hint wss` only when you know the relay is actually running beh
 
 ## Pitfalls
 
-- **Relay not running.** `plugin.pair` prints `[info] Relay not running ... QR will configure chat only` and renders an API-only QR. Terminal tab will then ask the user to paste a pairing code manually. Fix: start the relay first (`hermes relay start`) and re-run.
+- **Relay not running.** `plugin.pair` prints `[info] Relay not running ... QR will configure chat only` and renders an API-only QR. Terminal tab will then ask the user to paste a pairing code manually. Fix: make sure the webapp is up so the in-process relay comes with it (`hermes dashboard` or the gateway; verify with `curl -fsS http://127.0.0.1:9119/api/plugins/hermes-relay/transport/health`), then re-run.
 - **Plugin not installed.** If `hermes pair --help` is unavailable, run `hermes plugins install Codename-11/hermes-relay/plugin --enable`. Use `install.sh` for the full relay/service/shim setup rather than constructing a manual editable install.
 - **Wrong venv.** If `hermes` CLI is global but plugin is in the Hermes venv, `python -m plugin.pair` may resolve to the wrong Python. Call the venv Python explicitly: `~/.hermes/hermes-agent/venv/bin/python -m plugin.pair`.
 - **Pairing code expired.** 10-minute TTL, one-shot. Re-run `python -m plugin.pair` to mint a fresh code; the previous code is automatically invalidated on the next run.
@@ -180,7 +180,7 @@ After the user scans, confirm all three of the following:
    - `API Server`: reachable, green status.
    - `Relay`: connected, green status.
    - `Session`: paired.
-2. **Relay side.** Run `curl -s http://127.0.0.1:8767/health` — `clients` should be `>= 1` after the phone connects.
+2. **Relay side.** Run `curl -s http://127.0.0.1:9119/api/plugins/hermes-relay/transport/health` — `clients` should be `>= 1` after the phone connects.
 3. **Functional check.** Ask the user to send a test message from the chat tab and switch to the terminal tab — the terminal should attach without prompting for a pairing code.
 
 If any of those fail, fall back to the Pitfalls section and re-run the skill with appropriate flags.

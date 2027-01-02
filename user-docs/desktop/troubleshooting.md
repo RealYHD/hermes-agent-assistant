@@ -178,11 +178,12 @@ The relay subprocess takes 15–30 seconds on first attach because Hermes initia
 HERMES_RELAY_AUTH_TIMEOUT_MS=30000 hermes-relay shell
 ```
 
-If it still times out at 30 s, the relay itself is stuck. Check:
+If it still times out at 30 s, the relay itself is stuck. The relay is
+in-process under the webapp, so check:
 ```bash
 # On the host
-systemctl --user status hermes-relay --no-pager
-journalctl --user -u hermes-relay --since '5 minutes ago' --no-pager | tail -20
+systemctl --user status hermes-dashboard --no-pager
+journalctl --user -u hermes-dashboard --since '5 minutes ago' --no-pager | tail -20
 ```
 
 ## `relay rejected credentials: auth failed`
@@ -193,7 +194,7 @@ Your stored token is expired, was revoked on the host, or you mistyped the pairi
 hermes-relay status                    # see what's stored
 # If the relay is in the list: the token is stale. Purge and re-pair:
 rm ~/.hermes/remote-sessions.json      # or delete just this URL's entry
-hermes-relay pair --remote ws://<host>:8767
+hermes-relay pair --remote ws://<host>:9119/api/plugins/hermes-relay/transport
 ```
 
 Mint a fresh code on the server first: `hermes pair --ttl 600`.
@@ -213,9 +214,9 @@ Follow the re-pair steps above.
 Exactly what it says. The `remote` URL is required for any network command. Either:
 
 ```bash
-hermes-relay --remote ws://<host>:8767 ...
+hermes-relay --remote ws://<host>:9119/api/plugins/hermes-relay/transport ...
 # or
-export HERMES_RELAY_URL=ws://<host>:8767
+export HERMES_RELAY_URL=ws://<host>:9119/api/plugins/hermes-relay/transport
 hermes-relay ...
 ```
 
@@ -228,7 +229,7 @@ Your terminal's bracketed paste mode wasn't respected by readline. Options:
 1. **Type the 6 chars manually.** Most reliable.
 2. **Pass positionally** to skip the prompt:
    ```bash
-   hermes-relay pair F3W7EY --remote ws://<host>:8767
+   hermes-relay pair F3W7EY --remote ws://<host>:9119/api/plugins/hermes-relay/transport
    ```
 
 The CLI disables bracketed paste before the readline prompt and strips ANSI defensively — but some terminals (older WezTerm, certain PowerShell+Windows-Terminal combos, Claude Desktop's embedded terminal) ignore the disable flag.
@@ -309,7 +310,7 @@ Two layers — check them in order:
 
 ```bash
 # On the server
-curl -s "http://127.0.0.1:8767/desktop/_ping?tool=desktop_terminal"
+curl -s "http://127.0.0.1:9119/api/plugins/hermes-relay/desktop/_ping?tool=desktop_terminal"
 ```
 
 **If `connected: false`**: no CLI client is attached. Run `hermes-relay` (bare = shell/TUI mode by default) or `hermes-relay chat`; make sure you didn't pass `--no-tools`; make sure you consented on the first-run prompt.
@@ -394,7 +395,7 @@ The SHA256 pin of the TLS leaf certificate's public key (SPKI, stored as `sha256
 
 Legitimate rotation: re-pair (which wipes the old pin + stores the new one):
 ```bash
-hermes-relay pair --remote wss://<host>:8767
+hermes-relay pair --remote wss://<host>/api/plugins/hermes-relay/transport
 ```
 
 If you DID NOT rotate and the pin mismatches, **DO NOT CONTINUE**. Check your network path — VPN/DNS hijack is a real possibility on public networks.

@@ -69,13 +69,16 @@ host after the standard connection works:
 ```bash
 hermes plugins install Codename-11/hermes-relay/plugin --enable
 hermes relay doctor
-hermes relay start --no-ssl
 ```
 
-Use `--no-ssl` only on a trusted LAN or VPN. For away-from-home access,
+The relay runs in-process under the Dashboard's `/api/plugins/hermes-relay` —
+`hermes relay start` is retired and only prints *in-process, served by the
+webapp*. For away-from-home access,
 [Tailscale is the recommended route](./remote-access). Refresh or restart the
-Dashboard/Gateway plugin catalog after installation; a **Relay** page should
-appear.
+Dashboard/Gateway after installation; a **Relay** page should appear, and
+`curl -fsS http://127.0.0.1:9119/api/plugins/hermes-relay/transport/health`
+should return `200` (add `-H "X-Hermes-Session-Token: $HERMES_DASHBOARD_SESSION_TOKEN"`
+if you get a `401`).
 
 In the Web Dashboard's **Relay** page:
 

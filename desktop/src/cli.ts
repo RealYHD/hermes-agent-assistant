@@ -196,6 +196,7 @@ Usage:
 
 Flags:
   --remote <url>         Override saved active relay   (env: HERMES_RELAY_URL)
+                         e.g. wss://dashboard.example/api/plugins/hermes-relay/transport
   --code <code>          Pairing code (6 chars)        (env: HERMES_RELAY_CODE)
   --token <token>        Session token (skips pairing) (env: HERMES_RELAY_TOKEN)
   --pair-qr <payload>    Full QR payload or hermes-relay://pair invite URL
@@ -239,7 +240,7 @@ Flags:
 
 Examples:
   # First time: pair with the relay (one-time code from \`hermes-pair\` on the server)
-  hermes-relay pair --remote ws://192.168.1.100:8767
+  hermes-relay pair --remote wss://dashboard.example/api/plugins/hermes-relay/transport
   # ...prompts for code, stores a token in ~/.hermes/remote-sessions.json
 
   # REPL — reuses the tray-selected active relay or stored token
@@ -265,7 +266,7 @@ Examples:
   hermes-relay plugins launch herm
 
   # Two-command bring-up: pair with consent, then run headless. No \`shell\` round-trip.
-  hermes-relay pair   --remote ws://192.168.1.100:8767 --grant-tools
+  hermes-relay pair   --remote wss://dashboard.example/api/plugins/hermes-relay/transport --grant-tools
   hermes-relay daemon
 
 Config files:

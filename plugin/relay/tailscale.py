@@ -1,11 +1,16 @@
 """Thin wrappers around the ``tailscale`` CLI.
 
 Implements ADR 25 — first-class Tailscale helper as optional hermes
-enhancement. The relay stays loopback-bound on ``127.0.0.1:8767``. The
-recommended tailnet ingress listens on Tailscale HTTPS 10443 and proxies the
-Dashboard on ``127.0.0.1:9119``; Relay rides its same-origin plugin transport
-path. The optional Hermes API server on 8642 remains available for headless
-compatibility.
+enhancement. The relay no longer owns a loopback listener (Option A: it is
+served in-process by the webapp host at ``/api/plugins/hermes-relay``), so
+the direct ``:8767`` publication this helper used to offer is retired —
+:func:`enable_proxy` refuses to create one, while the whole disable/cleanup
+side stays intact so a leftover ``tailscale serve --https=8767`` from an
+older install can still be found (:func:`status` keeps classifying it) and
+revoked with :func:`disable`. The recommended tailnet ingress listens on
+Tailscale HTTPS 10443 and proxies the Dashboard on ``127.0.0.1:9119``; Relay
+rides its same-origin plugin transport path. The optional Hermes API server
+on 8642 remains available for headless compatibility.
 
 All public functions are **safe to call unconditionally** — they shell
 out to the ``tailscale`` CLI via ``subprocess.run(..., check=False)``
@@ -35,9 +40,9 @@ log = logging.getLogger(__name__)
 # hung ``tailscale`` daemon.
 _TIMEOUT_SECONDS = 5
 
-# Default ports — relay matches plugin/relay/server.py, API matches
+# Default ports — dashboard/api match plugin/relay/server.py and
 # hermes-agent's API server default used by plugin/pair.py.
-DEFAULT_RELAY_PORT = 8767
+DEFAULT_RELAY_PORT = 8767  # retired (Option A): no standalone relay listener
 DEFAULT_DASHBOARD_LISTENER_PORT = 10443
 DEFAULT_DASHBOARD_PORT = 9119
 DEFAULT_API_PORT = 8642
@@ -104,6 +109,9 @@ def status() -> dict[str, Any] | None:
     - ``serve_services`` (dict): Dashboard, API, and legacy direct Relay
       activity classified by loopback target, including non-matching listener
       ports such as an HTTPS 10443 listener proxying Dashboard on 9119.
+      ``legacy_relay`` (8767) is retired with Option A — reported read-only
+      so a leftover publication can be found and revoked with
+      ``disable --port 8767``.
     - ``serve_routes`` (list[dict]): Parsed listener/path/proxy details from
       the live Serve JSON for operator diagnostics.
     - ``recommended_listener_port`` (int): Dedicated listener used by the
@@ -284,6 +292,9 @@ def _classify_serve_services(routes: list[dict[str, Any]]) -> dict[str, Any]:
     definitions = (
         ("dashboard", DEFAULT_DASHBOARD_PORT),
         ("api", DEFAULT_API_PORT),
+        # Retired (Option A): classified read-only so a leftover direct
+        # :8767 publication stays discoverable and can be revoked with
+        # ``disable --port 8767``. Nothing creates one anymore.
         ("legacy_relay", DEFAULT_RELAY_PORT),
     )
     services: dict[str, Any] = {}
@@ -313,8 +324,38 @@ def enable(port: int = DEFAULT_PORT, https: bool = True) -> dict[str, Any]:
     Shells ``tailscale serve --bg --https=<port> http://127.0.0.1:<port>``
     (or ``--http=<port>`` when ``https=False``). Returns ``{ok, message,
     command}``. No-op with ``ok=False`` when the CLI is absent.
+
+    Port 8767 (the direct Relay publication) is retired with Option A —
+    nothing listens there anymore — and is refused with a structured
+    ``ok=False``; revoke any leftover old publication with
+    ``disable --port 8767``.
     """
     return enable_proxy(listener_port=port, target_port=port, https=https)
+
+
+def _retired_relay_result(
+    listener_port: int, target_port: int
+) -> dict[str, Any]:
+    """Structured refusal for the retired direct-Relay publication (Option A).
+
+    The relay is served in-process at ``/api/plugins/hermes-relay`` — nothing
+    listens on 8767 for a serve rule to reach. The disable/cleanup path is
+    deliberately unchanged so a leftover ``--https=8767`` publication from an
+    older install can still be revoked (``disable --port 8767``, which
+    ``install.sh`` runs as best-effort migration cleanup).
+    """
+    return {
+        "ok": False,
+        "message": (
+            "the direct Relay :8767 publication is retired — the relay is "
+            "served in-process at /api/plugins/hermes-relay and nothing "
+            "listens on 8767; publish the Dashboard stack instead (`enable`), "
+            "or revoke a leftover :8767 publication with `disable --port 8767`"
+        ),
+        "command": None,
+        "listener_port": listener_port,
+        "target_port": target_port,
+    }
 
 
 def enable_proxy(
@@ -342,6 +383,11 @@ def enable_proxy(
             "listener_port": listener_port,
             "target_port": target_port,
         }
+
+    # After the availability gate (environment first, then request validity
+    # against a live CLI) so "binary not found" still diagnoses a bare host.
+    if listener_port == DEFAULT_RELAY_PORT or target_port == DEFAULT_RELAY_PORT:
+        return _retired_relay_result(listener_port, target_port)
 
     rc, out, err = _run(command)
     if rc == 0:
@@ -373,8 +419,10 @@ def enable_stack(
 
     ``relay_port`` retains its historical parameter name for compatibility,
     but is the loopback Dashboard target (9119), not the tailnet listener.
-    Recommended setup listens on HTTPS 10443 and never disables an existing
-    direct 8767 publication because paired clients may still depend on it.
+    Recommended setup listens on HTTPS 10443. The direct Relay :8767
+    publication is retired with Option A (nothing listens there); this stack
+    never creates one, and a leftover from an older install is revoked
+    separately with ``disable --port 8767`` (cleanup path, unchanged).
     """
     if not _valid_port(dashboard_listener_port):
         result = _invalid_port_result(dashboard_listener_port)
@@ -487,7 +535,12 @@ def disable_stack(
     api_port: int | None = DEFAULT_API_PORT,
     dashboard_listener_port: int = DEFAULT_DASHBOARD_LISTENER_PORT,
 ) -> dict[str, Any]:
-    """Remove recommended 10443 and API, leaving old 443/8767 intact."""
+    """Remove recommended 10443 and API, leaving old 443 intact.
+
+    A leftover legacy direct-Relay :8767 publication is revoked separately
+    with ``disable --port 8767`` (the disable/cleanup path is unchanged by
+    the Option A retirement of the enable side).
+    """
     if not _valid_port(dashboard_listener_port):
         result = _invalid_port_result(dashboard_listener_port)
         return {

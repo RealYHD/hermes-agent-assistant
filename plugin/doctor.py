@@ -32,6 +32,10 @@ PLUGIN_NAME = "hermes-relay"
 DEFAULT_API_URL = "http://localhost:8642"
 DEFAULT_DASHBOARD_URL = "http://localhost:9119"
 DEFAULT_RELAY_PORT = 8767
+#: Mount point of the in-process relay router under the webapp host
+#: (Option A — mirrors ``plugin.pair.RELAY_PLUGIN_PREFIX`` and the same
+#: constant in ``plugin.tools.android_tool``).
+RELAY_PLUGIN_PREFIX = "/api/plugins/hermes-relay"
 
 Probe = Callable[..., dict[str, Any]]
 
@@ -111,9 +115,17 @@ def http_probe(
     *,
     method: str = "GET",
     timeout: float = 2.0,
+    headers: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Probe a URL without sending credentials or request bodies."""
-    req = urllib.request.Request(url, method=method)
+    """Probe a URL without sending request bodies.
+
+    ``headers`` is optional and used only where a credential is required:
+    upstream's auth middleware 401s every ``/api/*`` path outside
+    ``PUBLIC_API_PATHS``, so plugin-ingress probes must carry
+    ``X-Hermes-Session-Token``. No cookie or Authorization credential is
+    ever attached here.
+    """
+    req = urllib.request.Request(url, method=method, headers=headers or {})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             body = resp.read(65536).decode("utf-8", errors="replace")
@@ -150,6 +162,40 @@ def http_probe(
             "url": url,
             "error": str(exc),
         }
+
+
+def _probe_plugin_ingress(
+    probe: Probe,
+    url: str,
+    *,
+    method: str = "GET",
+    timeout: float = 2.0,
+) -> dict[str, Any]:
+    """Probe a relay plugin-ingress route with the dashboard session token.
+
+    ``/api/*`` paths outside ``PUBLIC_API_PATHS`` 401 without
+    ``X-Hermes-Session-Token``, so host probes against the mounted router
+    must carry it (resolved from ``HERMES_DASHBOARD_SESSION_TOKEN`` / the
+    live web server state — see ``plugin.pair._dashboard_session_token``).
+
+    An injected probe seam that does not accept ``headers`` (test fakes)
+    is retried header-less; it then reports a 401 as an existing-but-
+    unauthorized route rather than a dead one.
+    """
+    from .pair import _dashboard_session_token
+
+    token = _dashboard_session_token()
+    if token:
+        try:
+            return probe(
+                url,
+                method=method,
+                timeout=timeout,
+                headers={"X-Hermes-Session-Token": token},
+            )
+        except TypeError:
+            pass  # probe seam has no headers parameter — call it plainly
+    return probe(url, method=method, timeout=timeout)
 
 
 _MANAGE_SURFACE_FIX = (
@@ -290,12 +336,13 @@ def _duplicate_plugin_dirs(plugins_dir: Path, plugin_name: str) -> list[str]:
 def _relay_import_chain() -> dict[str, Any]:
     """Import the relay server module chain under the CURRENT package layout.
 
-    ``hermes relay start`` runs ``create_app`` from ``<plugin pkg>.relay.server``,
-    which transitively pulls the voice/realtime/voice_lab modules. Actually
-    importing that chain here catches the failure class from issue #165 —
-    absolute ``plugin.*`` imports crashing when the native plugin loader
-    imports the tree as ``hermes_plugins.hermes_relay`` (no top-level
-    ``plugin`` package exists) — which a filesystem-layout check can never see.
+    The in-process router (``routes.py``) reuses ``create_app``'s proven
+    handlers from ``<plugin pkg>.relay.server``, which transitively pulls
+    the voice/realtime/voice_lab modules. Actually importing that chain
+    here catches the failure class from issue #165 — absolute ``plugin.*``
+    imports crashing when the native plugin loader imports the tree as
+    ``hermes_plugins.hermes_relay`` (no top-level ``plugin`` package
+    exists) — which a filesystem-layout check can never see.
     """
     package = __package__ or "plugin"
     module_name = f"{package}.relay.server"
@@ -453,8 +500,14 @@ def collect_doctor_report(
         timeout=timeout,
     )
     manage_surface = classify_manage_surface(dashboard_status, dashboard_capabilities)
-    relay_info = probe(
-        f"http://127.0.0.1:{int(port)}/relay/info",
+    # Option A: the standalone :8767 listener is gone. The relay's health
+    # rides the same dashboard origin the operator already configured,
+    # under the plugin prefix the webapp mounts the router at. The probe
+    # carries the dashboard session token because /api/* is gated.
+    relay_ingress_base = f"{dashboard_base}{RELAY_PLUGIN_PREFIX}"
+    relay_health = _probe_plugin_ingress(
+        probe,
+        f"{relay_ingress_base}/health",
         method="GET",
         timeout=timeout,
     )
@@ -618,20 +671,32 @@ def collect_doctor_report(
         if relay_import["ok"]
         else (
             f"importing {relay_import['module']} failed "
-            f"({relay_import['error']}) — `hermes relay start` will crash. "
+            f"({relay_import['error']}) — the in-process relay router "
+            "cannot mount. "
             "If the error names a missing 'plugin' module, this plugin build "
             "predates native-layout support; update it "
             "(hermes plugins install Codename-11/hermes-relay/plugin) or "
             "reinstall with install.sh."
         ),
     )
+    relay_health_state = relay_health.get("status")
+    if relay_health.get("ok"):
+        relay_summary = "relay /health answers on the dashboard plugin ingress"
+    elif relay_health_state == 401:
+        relay_summary = (
+            "relay ingress answered 401 — host probes need "
+            "X-Hermes-Session-Token (HERMES_DASHBOARD_SESSION_TOKEN)"
+        )
+    else:
+        relay_summary = (
+            "relay is not reachable through the dashboard plugin ingress "
+            "(in-process, served by the webapp — is it up?)"
+        )
     _check(
         checks,
         "relay-loopback",
-        "ok" if relay_info.get("ok") else "warn",
-        "relay loopback /relay/info reachable"
-        if relay_info.get("ok")
-        else "relay is not reachable on loopback",
+        "ok" if relay_health.get("ok") else "warn",
+        relay_summary,
     )
     _check(
         checks,
@@ -667,8 +732,14 @@ def collect_doctor_report(
             },
         },
         "relay": {
+            "mode": "in-process",
+            "ingress": relay_ingress_base,
+            # Legacy direct-relay port — reported for compatibility only;
+            # the standalone listener is retired under Option A.
             "port": int(port),
-            "info": relay_info,
+            "health": relay_health,
+            # Pre-Option-A alias: existing JSON consumers read ``info``.
+            "info": relay_health,
             "import_chain": relay_import,
         },
         "gateway_heartbeat": gateway_heartbeat,
@@ -711,7 +782,8 @@ def render_doctor_text(report: dict[str, Any]) -> str:
         f"  Dashboard: {standard.get('dashboard_url', '')}",
         "",
         "Relay:",
-        f"  Loopback port: {relay.get('port', DEFAULT_RELAY_PORT)}",
+        "  Mode: in-process, served by the webapp",
+        f"  Ingress: {relay.get('ingress', '')}",
         "",
         "Legacy bootstrap:",
         f"  Installed: {'yes' if bootstrap.get('installed') else 'no'}",
@@ -772,7 +844,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--strict", action="store_true", help="Exit non-zero on warnings")
     parser.add_argument("--api-url", help="Hermes API base URL")
     parser.add_argument("--dashboard-url", help="Hermes dashboard base URL")
-    parser.add_argument("--relay-port", type=int, help="Relay loopback port")
+    parser.add_argument(
+        "--relay-port",
+        type=int,
+        help="Legacy direct-relay port (retired under Option A; accepted for compatibility)",
+    )
     parser.add_argument("--timeout", type=float, default=2.0, help="Probe timeout in seconds")
     return doctor_command(parser.parse_args(argv))
 

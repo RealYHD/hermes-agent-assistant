@@ -34,10 +34,9 @@ Hermes-Relay переносит ваш [Hermes Agent](https://github.com/NousRes
    ```bash
    hermes plugins install Codename-11/hermes-relay/plugin --enable
    hermes relay doctor
-   hermes relay start --no-ssl
    ```
 
-   Используйте `--no-ssl` только в доверенной локальной сети или VPN. Затем выполните сопряжение через **Relay → Pair new device** в Dashboard.
+   Relay работает внутри процесса webapp под `/api/plugins/hermes-relay` — отдельного сервера больше нет (`hermes relay start` удалён). Затем выполните сопряжение через **Relay → Pair new device** в Dashboard.
 
 ## Подробнее
 

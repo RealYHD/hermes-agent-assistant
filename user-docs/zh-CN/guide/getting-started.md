@@ -78,7 +78,8 @@ upstream 标准路径在没有 plugin 时仍可工作。建议使用 Relay 来�
 Terminal/TUI、通知、媒体、桌面工具、增强 Voice、Relay 会话和可选
 Device Control。规范命令为
 `hermes plugins install Codename-11/hermes-relay/plugin --enable`、
-`hermes relay doctor`、`hermes relay start --no-ssl` 和 `hermes pair`。
+`hermes relay doctor` 和 `hermes pair`（`hermes relay start` 已停用，Relay 在
+webapp 进程内的 `/api/plugins/hermes-relay` 中运行）。
 
 推荐在 Web Dashboard 的 **Relay** 页面先打开 **Connect mobile app**，再打开
 **Pair new device**，并用 Android 扫描两个二维码。无法使用二维码时，仍可使用

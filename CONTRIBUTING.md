@@ -108,7 +108,7 @@ hermes-relay/
 └── gradle/                    # Wrapper + version catalog
 ```
 
-The legacy `relay_server/` directory is a thin compatibility shim around `plugin.relay` that keeps the `python -m relay_server` entry point working.
+The legacy `relay_server/` directory is a thin compatibility shim around `plugin.relay` that keeps the `python -m relay_server` entry point working. It is legacy only: the relay runs in-process under `/api/plugins/hermes-relay`, and the standalone unit/container assets are gone from the tree.
 
 ## Tech Stack
 
@@ -143,15 +143,19 @@ A maintainer will follow up on the thread.
 
 Only needed if you're working on the bridge, voice, notifications, or media features. Chat alone doesn't need the relay.
 
-```bash
-# From the hermes-agent venv (if you installed via the one-liner):
-hermes relay start --no-ssl
+The relay runs **in-process inside the Hermes webapp host** under `/api/plugins/hermes-relay` — there is no standalone `:8767` process to start. `hermes relay start` is retired: it prints *in-process, served by the webapp*. Start the webapp instead (`hermes dashboard` or the gateway) and confirm the plugin ingress:
 
-# Or from a repo checkout:
-python -m plugin.relay --no-ssl
+```bash
+curl -fsS http://127.0.0.1:9119/api/plugins/hermes-relay/transport/health
+
+# On hosts that provision a session token, add:
+#   -H "X-Hermes-Session-Token: $HERMES_DASHBOARD_SESSION_TOKEN"
+# A 401 means the header is needed.
 ```
 
-See [docs/relay-server.md](docs/relay-server.md) for TLS, systemd, Docker, and full configuration.
+Relay logs ride the webapp process: `journalctl --user -u hermes-dashboard -f`.
+
+See [docs/relay-server.md](docs/relay-server.md) for routes, auth, and full configuration.
 
 ## Plugin Development
 

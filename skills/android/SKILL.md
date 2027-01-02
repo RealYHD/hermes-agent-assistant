@@ -20,8 +20,8 @@ Drive a paired Android phone from Hermes using the `android_*` tool family. This
 ## 1. How it works
 
 1. The Hermes-Relay Android app runs on the phone and exposes an `AccessibilityService` + `MediaProjection` dispatcher.
-2. The phone connects outbound to the Hermes-Relay WSS relay (default `:8767`) as the `bridge` channel.
-3. Each `android_*` tool sends an HTTP request to the relay on loopback, which forwards it as a `bridge.command` envelope over the WSS socket to the phone. The phone executes the action and replies with `bridge.response`.
+2. The phone connects outbound to the relay over the Dashboard plugin transport (`wss://<dashboard>/api/plugins/hermes-relay/transport`) as the `bridge` channel. The relay runs in-process under the webapp host — there is no standalone `:8767` server.
+3. Each `android_*` tool sends an HTTP request to the in-process relay (on the host: `http://127.0.0.1:9119/api/plugins/hermes-relay/...`), which forwards it as a `bridge.command` envelope over the WSS socket to the phone. The phone executes the action and replies with `bridge.response`.
 4. Sensitive actions pass through **Tier 5 safety rails** on the phone (blocklist, destructive-verb confirmation, idle auto-disable). See section 9.
 5. `sideload` builds unlock additional capabilities behind a build-flavor flag (voice-to-bridge intents, direct SMS, direct dial). See section 10.
 

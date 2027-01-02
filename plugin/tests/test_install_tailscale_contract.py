@@ -43,12 +43,19 @@ class InstallTailscaleContractTests(unittest.TestCase):
             "# advanced override; only when :443 is free",
             self.script,
         )
+        # Option A: the enable-side direct-Relay publication is gone; the
+        # shim only documents revoking a leftover one.
         self.assertIn(
-            "hermes-relay-tailscale enable --port 8767   # explicit legacy/direct Relay",
+            "hermes-relay-tailscale disable --port 8767  "
+            "# revoke a retired legacy/direct :8767 publication",
             self.script,
         )
         self.assertIn(
-            "hermes-relay-tailscale disable --port 8767  # explicit legacy/direct Relay",
+            "# (the enable-side --port 8767 publication is gone)",
+            self.script,
+        )
+        self.assertNotIn(
+            "hermes-relay-tailscale enable --port 8767",
             self.script,
         )
 
@@ -64,7 +71,14 @@ class InstallTailscaleContractTests(unittest.TestCase):
             "${C_DIM}# advanced override; only if :443 is free",
             remote_access,
         )
-        self.assertIn("legacy/direct Relay only", remote_access)
+        # Option A: :8767 publication is retired — the summary may only
+        # offer revoking a leftover one, never enabling it.
+        self.assertIn(
+            "hermes-relay-tailscale disable --port 8767${C_RESET} "
+            "${C_DIM}# revoke a retired legacy :8767 publication",
+            remote_access,
+        )
+        self.assertNotIn("enable --port 8767", remote_access)
         self.assertNotIn("publish relay :8767", remote_access.lower())
         self.assertNotIn("--https=9119", remote_access)
 

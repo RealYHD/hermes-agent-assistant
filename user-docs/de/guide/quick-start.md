@@ -47,10 +47,11 @@ Standardverbindung funktioniert:
 ```bash
 hermes plugins install Codename-11/hermes-relay/plugin --enable
 hermes relay doctor
-hermes relay start --no-ssl
 ```
 
-Nutze `--no-ssl` nur in einem vertrauenswürdigen LAN oder VPN. Für den Zugriff
+Relay läuft im Webapp-Prozess unter `/api/plugins/hermes-relay` — es gibt
+keinen eigenen Server zu starten (`hermes relay start` ist eingestellt).
+Starte danach das Dashboard (oder den Gateway) neu. Für den Zugriff
 von unterwegs wird [Tailscale empfohlen](/guide/remote-access).
 
 Öffne danach im Web Dashboard **Relay → Pair new device** und scanne den

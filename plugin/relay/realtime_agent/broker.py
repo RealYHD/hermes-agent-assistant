@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from aiohttp import WSMsgType, web
+from starlette.websockets import WebSocket
 
 from ...voice_lab.auth import load_voice_lab_env_file
 from ...voice_lab.providers.base import ProviderRunError, ProviderUnavailable
@@ -49,7 +50,13 @@ from ..provider_options import (
     merge_provider_options,
     validate_provider_selection,
 )
-from ..realtime_voice import _read_relay_xai_oauth_token, _websocket_url_from_base
+from ..realtime_voice import (
+    StarletteVoiceSocket,
+    VoiceSocket,
+    _WS_MAX_BYTES,
+    _read_relay_xai_oauth_token,
+    _websocket_url_from_base,
+)
 from ..voice_auth import AuthPrincipal, require_voice_auth
 from .floor import FloorMouth, RealtimeFloor
 from .hermes_tool_broker import HermesTaskRequest, HermesToolBroker
@@ -182,7 +189,7 @@ class RealtimeAgentSession:
     context_messages: tuple[dict[str, str], ...] = ()
     resume_ttl_seconds: float = _RESUME_TTL_SECONDS
     resume_deadline: float | None = None
-    attached_ws: web.WebSocketResponse | None = None
+    attached_ws: VoiceSocket | None = None
     detached_at: float | None = None
     closed: bool = False
     explicit_close_requested: bool = False
@@ -489,7 +496,7 @@ class RealtimeAgentHandler:
 
     async def _handle_common_client_message(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
         msg_type: str,
         payload: dict[str, Any],
@@ -546,7 +553,11 @@ class RealtimeAgentHandler:
             return True
         return False
 
-    async def handle_ws(self, request: web.Request) -> web.StreamResponse:
+    async def _ws_prepare(self, request: web.Request) -> RealtimeAgentSession:
+        """Pre-upgrade validation shared by the aiohttp and Starlette
+        entries. Runs before either handshake, so every failure still answers
+        as plain HTTP (404/410/403), exactly like the aiohttp route did when
+        it raised before ``ws.prepare``."""
         if not self.enabled:
             raise web.HTTPNotFound(text="realtime agent voice is disabled")
         principal = await require_voice_auth(request, "voice:realtime")
@@ -559,12 +570,30 @@ class RealtimeAgentHandler:
             raise web.HTTPGone(text="realtime agent session is closed")
         if not self._auth_matches_session(session, principal, _bearer_from_request(request)):
             raise web.HTTPForbidden(text="realtime agent session belongs to another principal")
+        return session
 
+    async def handle_ws(self, request: web.Request) -> web.StreamResponse:
+        session = await self._ws_prepare(request)
         if session.provider in self.native_providers:
             return await self._handle_provider_native_ws(request, session)
-
-        ws = web.WebSocketResponse(heartbeat=20.0, max_msg_size=2 * 1024 * 1024)
+        ws = web.WebSocketResponse(heartbeat=20.0, max_msg_size=_WS_MAX_BYTES)
         await ws.prepare(request)
+        await self._ws_loop(ws, session)
+        return ws
+
+    async def handle_ws_starlette(self, websocket: WebSocket, request: web.Request) -> None:
+        """The in-process router's entry: same prechecks, then a plain accept
+        (no heartbeat — the host owns ping globally) and the same loop —
+        native or non-native provider — over the aiohttp-shaped adapter."""
+        session = await self._ws_prepare(request)
+        await websocket.accept()
+        ws = StarletteVoiceSocket(websocket, max_msg_size=_WS_MAX_BYTES)
+        if session.provider in self.native_providers:
+            await self._native_ws_loop(ws, session)
+        else:
+            await self._ws_loop(ws, session)
+
+    async def _ws_loop(self, ws: VoiceSocket, session: RealtimeAgentSession) -> None:
         session.attached_ws = ws
         session.detached_at = None
         session.resume_deadline = None
@@ -637,15 +666,18 @@ class RealtimeAgentHandler:
                 running.cancel()
             session.closed = True
             self._log(session, "voice.realtime_agent.session.closed")
-        return ws
 
     async def _handle_provider_native_ws(
         self,
         request: web.Request,
         session: RealtimeAgentSession,
     ) -> web.StreamResponse:
-        ws = web.WebSocketResponse(heartbeat=20.0, max_msg_size=2 * 1024 * 1024)
+        ws = web.WebSocketResponse(heartbeat=20.0, max_msg_size=_WS_MAX_BYTES)
         await ws.prepare(request)
+        await self._native_ws_loop(ws, session)
+        return ws
+
+    async def _native_ws_loop(self, ws: VoiceSocket, session: RealtimeAgentSession) -> None:
         initial_attach = (
             session.attached_ws is None
             and session.detached_at is None
@@ -962,7 +994,6 @@ class RealtimeAgentHandler:
                     await self._close_native_session(session, "closed")
                 else:
                     await self._detach_native_session(session, "websocket_disconnected")
-        return ws
 
     def _background_run_active(self, session: RealtimeAgentSession) -> bool:
         """True while a promoted/durable Hermes run (or its delivery) is in flight.
@@ -1155,7 +1186,7 @@ class RealtimeAgentHandler:
 
     async def _handle_resume_message(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
         payload: dict[str, Any],
     ) -> None:
@@ -1259,7 +1290,7 @@ class RealtimeAgentHandler:
 
     async def _replay_session_events(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
         *,
         last_event_id: int,
@@ -1441,7 +1472,7 @@ class RealtimeAgentHandler:
 
     async def _start_forced_hermes_preamble(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
         connection: RealtimeAgentConnection,
         transcript: str,
@@ -1505,7 +1536,7 @@ class RealtimeAgentHandler:
 
     async def _finish_forced_hermes_preamble_and_run(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
         connection: RealtimeAgentConnection,
         playback_drained: asyncio.Event,
@@ -1557,7 +1588,7 @@ class RealtimeAgentHandler:
 
     async def _pump_provider_events(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
         connection: RealtimeAgentConnection,
         playback_drained: asyncio.Event,
@@ -1981,7 +2012,7 @@ class RealtimeAgentHandler:
 
     async def _send_provider_audio_delta(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
         event: ProviderEvent,
     ) -> None:
@@ -1993,7 +2024,7 @@ class RealtimeAgentHandler:
 
     async def _provider_audio_delta_event(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
         event: ProviderEvent,
     ) -> dict[str, Any] | None:
@@ -2031,7 +2062,7 @@ class RealtimeAgentHandler:
 
     async def _maybe_commit_forced_summary_early(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
     ) -> None:
         """Flush the buffered forced summary early once its prefix validates.
@@ -2088,7 +2119,7 @@ class RealtimeAgentHandler:
 
     async def _finish_forced_summary_provider_response(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
         event: ProviderEvent,
     ) -> None:
@@ -2238,7 +2269,7 @@ class RealtimeAgentHandler:
 
     async def _handle_forced_summary_tool_call(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
         connection: RealtimeAgentConnection,
         playback_drained: asyncio.Event,
@@ -2307,7 +2338,7 @@ class RealtimeAgentHandler:
 
     async def _handle_provider_tool_call(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
         connection: RealtimeAgentConnection,
         playback_drained: asyncio.Event,
@@ -2414,7 +2445,7 @@ class RealtimeAgentHandler:
 
     async def _request_playback_drain(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
         playback_drained: asyncio.Event,
         *,
@@ -2465,7 +2496,7 @@ class RealtimeAgentHandler:
 
     async def _send_provider_tool_result(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
         connection: RealtimeAgentConnection,
         call_id: str,
@@ -2503,7 +2534,7 @@ class RealtimeAgentHandler:
 
     async def _request_provider_response(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
         connection: RealtimeAgentConnection,
         call_id: str,
@@ -2567,7 +2598,7 @@ class RealtimeAgentHandler:
 
     async def _run_forced_hermes_turn_from_transcript(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
         connection: RealtimeAgentConnection,
         playback_drained: asyncio.Event,
@@ -2688,7 +2719,7 @@ class RealtimeAgentHandler:
 
     async def _send_pre_hermes_status(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
         call_id: str | None,
         *,
@@ -2758,7 +2789,7 @@ class RealtimeAgentHandler:
 
     async def _run_brokered_tool(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
         call: ToolCallEvent,
     ) -> dict[str, Any]:
@@ -3097,7 +3128,7 @@ class RealtimeAgentHandler:
 
     async def _begin_background_delivery(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
         connection: RealtimeAgentConnection,
         *,
@@ -3189,7 +3220,7 @@ class RealtimeAgentHandler:
 
     async def _deliver_background_result(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
         connection: RealtimeAgentConnection,
     ) -> None:
@@ -3350,7 +3381,7 @@ class RealtimeAgentHandler:
 
     async def _confirm_background_delivery(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
         result: dict[str, Any],
         *,
@@ -3378,7 +3409,7 @@ class RealtimeAgentHandler:
 
     async def _start_next_queued_run(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
         connection: RealtimeAgentConnection,
     ) -> None:
@@ -3451,7 +3482,7 @@ class RealtimeAgentHandler:
 
     async def _deliver_pending_background_result(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
     ) -> None:
         """Speak a background result that completed while the phone was away.
@@ -3560,7 +3591,7 @@ class RealtimeAgentHandler:
 
     async def _speak_fallback_answer(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
         result: dict[str, Any],
         *,
@@ -3653,7 +3684,7 @@ class RealtimeAgentHandler:
 
     async def _preempt_pending_forced_summary(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
         connection: RealtimeAgentConnection,
         *,
@@ -3701,7 +3732,7 @@ class RealtimeAgentHandler:
 
     async def _inject_background_summary(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
         connection: RealtimeAgentConnection,
         result: dict[str, Any],
@@ -3761,7 +3792,7 @@ class RealtimeAgentHandler:
 
     async def _emit_background_text_only(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
         result: dict[str, Any],
     ) -> None:
@@ -3815,7 +3846,7 @@ class RealtimeAgentHandler:
 
     async def _execute_brokered_tool(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
         call: ToolCallEvent,
     ) -> dict[str, Any]:
@@ -4144,7 +4175,7 @@ class RealtimeAgentHandler:
 
     async def _send_hermes_run_progress(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
     ) -> None:
         started_at = time.time()
@@ -4324,7 +4355,7 @@ class RealtimeAgentHandler:
 
     async def _handle_input_audio(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
         payload: dict[str, Any],
         previous_bytes: int,
@@ -4350,7 +4381,7 @@ class RealtimeAgentHandler:
 
     async def _decode_input_audio_payload(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
         payload: dict[str, Any],
     ) -> tuple[bytes, int] | None:
@@ -4368,7 +4399,7 @@ class RealtimeAgentHandler:
 
     async def _run_agent(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
         payload: dict[str, Any],
         input_audio_bytes: int,
@@ -4443,7 +4474,7 @@ class RealtimeAgentHandler:
 
     async def _render_provider_audio(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
         text: str,
         payload: dict[str, Any],
@@ -4724,13 +4755,13 @@ class RealtimeAgentHandler:
         }
 
     @staticmethod
-    async def _close_superseded_websocket(ws: web.WebSocketResponse) -> None:
+    async def _close_superseded_websocket(ws: VoiceSocket) -> None:
         with contextlib.suppress(Exception):
             await ws.close(code=4000, message=b"superseded by resumed route")
 
     async def _send(
         self,
-        ws: web.WebSocketResponse | None,
+        ws: VoiceSocket | None,
         session: RealtimeAgentSession,
         event: dict[str, Any],
         *,
@@ -4755,7 +4786,7 @@ class RealtimeAgentHandler:
 
     async def _send_json_best_effort(
         self,
-        target: web.WebSocketResponse | None,
+        target: VoiceSocket | None,
         session: RealtimeAgentSession,
         event: dict[str, Any],
     ) -> bool:
@@ -4774,7 +4805,7 @@ class RealtimeAgentHandler:
 
     async def _send_error(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: RealtimeAgentSession,
         message: str,
         *,

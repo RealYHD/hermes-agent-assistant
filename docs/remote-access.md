@@ -22,10 +22,10 @@ for the wire format and priority semantics.
 today. Its recommended helper route listens on dedicated tailnet HTTPS `:10443` and proxies
 the upstream Dashboard at `127.0.0.1:9119`. The Dashboard origin owns Chat,
 Manage, standard voice, and the plugin's same-origin Relay transport. The
-optional API server can remain a separate tailnet `:8642` fallback. The Relay
-process may still listen internally on `127.0.0.1:8767`, but new pairings do
-not advertise that direct port. A served `:8767` remains only for older paired
-clients until they are re-paired.
+optional API server can remain a separate tailnet `:8642` fallback. There is
+no separate Relay listener: the relay runs in-process inside the webapp host
+under `/api/plugins/hermes-relay`. The legacy direct `:8767` publication is
+retired — `install.sh` revokes it on upgrade and nothing creates it anew.
 
 Tailscale is preferred over a public HTTPS route because it keeps reachability
 inside an authenticated, ACL-controlled private network. Public HTTPS is still
@@ -90,7 +90,8 @@ That's the whole thing. The recommended stack publishes:
 - dedicated tailnet HTTPS listener `:10443` → local Dashboard/Gateway `:9119`, including
   same-origin Relay ingress (required)
 - tailnet `:8642` → local API-server `:8642` (optional fallback)
-- tailnet `:8767` → direct Relay `:8767` (legacy compatibility only)
+- tailnet `:8767` → direct Relay `:8767` (**retired** — nothing publishes it;
+  `install.sh` revokes any legacy publication)
 
 The recommended mapping is equivalent to:
 
@@ -115,10 +116,11 @@ Relay uses that same origin at
 and LAN fallbacks in the signed order. The Dashboard Pair dialog and CLI/TUI QR
 surface emit the same route shape.
 
-Disable later with `hermes-relay-tailscale disable`. After all old clients are
-re-paired, remove a legacy direct route explicitly with
-`hermes-relay-tailscale disable --port 8767`. The Dashboard never silently
-removes it. `hermes-relay-tailscale status` prints the current served ports.
+Disable later with `hermes-relay-tailscale disable`. A legacy direct route is
+already revoked by `install.sh`'s cleanup step; if one survives on a host that
+predates it, remove it explicitly with
+`hermes-relay-tailscale disable --port 8767`. `hermes-relay-tailscale status`
+prints the current served ports.
 
 ### Caddy + Let's Encrypt
 
@@ -399,10 +401,11 @@ breaks, no re-pair required.**
   `.ts.net` suffix — same heuristics `TailscaleDetector` already uses).
 - Fresh pairings from v0.7+ pair commands emit `hermes: 3` and the
   `endpoints` array when any candidate is present.
-- Direct `:8767` candidates remain valid for compatibility. Re-pair current
-  clients before disabling that served port; fresh Dashboard, CLI, and TUI QRs
-  use the Dashboard's dedicated tailnet HTTPS listener (`:10443` by default) plus the
-  same-origin Relay path. Dashboard remains local on `:9119`.
+- Direct `:8767` candidates are retired — nothing publishes or advertises
+  that port anymore, and `install.sh` revokes a leftover legacy publication.
+  Fresh Dashboard, CLI, and TUI QRs use the Dashboard's dedicated tailnet HTTPS
+  listener (`:10443` by default) plus the same-origin Relay path. Dashboard
+  remains local on `:9119`.
 
 Re-pair only when you want the multi-endpoint UX — e.g. you just
 enabled Tailscale and want the phone to fall through to it when LAN is
@@ -427,7 +430,7 @@ fallback may also expose `:8642/health`, but it is not required for normal
 Gateway chat. `hermes-relay-tailscale status` prints listener-to-target routes;
 the recommended mapping is dedicated tailnet HTTPS `:10443` → local Dashboard
 `:9119`; old `:443`/`:9119` listeners are migration/explicit routes, `:8642` is
-optional, and `:8767` is legacy only.
+optional, and `:8767` is retired (cleanup path only).
 
 **Public URL reachable from the dashboard but not from the phone.**
 Usually IPv6 or an egress firewall on the phone's network. Mobile

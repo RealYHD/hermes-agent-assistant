@@ -34,10 +34,9 @@ máquina; o Hermes-Relay fornece interfaces nativas e extensões opcionais.
    ```bash
    hermes plugins install Codename-11/hermes-relay/plugin --enable
    hermes relay doctor
-   hermes relay start --no-ssl
    ```
 
-   Use `--no-ssl` somente em uma rede local ou VPN confiável. Depois, faça o pareamento em **Relay → Pair new device** no Dashboard.
+   O Relay roda dentro do processo do webapp, em `/api/plugins/hermes-relay` — não há mais um servidor próprio para iniciar (`hermes relay start` foi aposentado). Depois, faça o pareamento em **Relay → Pair new device** no Dashboard.
 
 ## Saiba mais
 

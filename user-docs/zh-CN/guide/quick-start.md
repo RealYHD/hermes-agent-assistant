@@ -42,10 +42,10 @@ plugin 或 Relay URL 的完整标准连接。
 ```bash
 hermes plugins install Codename-11/hermes-relay/plugin --enable
 hermes relay doctor
-hermes relay start --no-ssl
 ```
 
-仅在可信 LAN 或 VPN 中使用 `--no-ssl`。如需在外网访问，
+Relay 在 webapp 进程内以 `/api/plugins/hermes-relay` 提供服务，没有独立服务器
+（`hermes relay start` 已停用）。安装后请重启 Dashboard。如需在外网访问，
 [建议使用 Tailscale](/guide/remote-access)。
 
 然后在 Web Dashboard 中打开 **Relay → Pair new device**，并在 **Settings →

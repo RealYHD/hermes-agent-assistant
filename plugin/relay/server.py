@@ -7,18 +7,21 @@ typed envelope messages that get routed to the appropriate channel handler.
 This is the canonical implementation since the plugin consolidation; the
 top-level ``relay_server`` package is a thin shim that delegates here.
 
-Usage:
-    python -m plugin.relay
-    python -m plugin.relay --port 8767 --no-ssl
-    python -m plugin.relay --config /path/to/config.yaml
-
-    # Legacy entrypoints still work via the shim:
-    python -m relay_server
+Standalone entry points are retired (Option A): ``python -m plugin.relay``
+and ``hermes relay start`` print ``in-process, served by the webapp`` and
+leave — the relay runs inside the webapp/gateway process, served
+by ``plugin/relay/routes.py``'s router under ``/api/plugins/hermes-relay``,
+whose endpoints call ``RelayCore`` (``plugin/relay/core.py``) directly. The
+handler bodies below stay: that router reuses them in-process through the
+``_CompatRequest`` adapter rather than carrying a second copy of ~4k lines.
+``create_app()`` remains as a TEST-ONLY factory: it *builds* the aiohttp
+``web.Application`` (routes + startup/cleanup hooks) for the test suite and
+never runs a listener. Lifecycle (background loops, pairing preset, shutdown)
+lives on ``RelayCore``, not on an aiohttp application.
 """
 
 from __future__ import annotations
 
-import argparse
 import asyncio
 import base64
 import binascii
@@ -4886,7 +4889,13 @@ async def _on_disconnect(
 
 
 def create_app(config: RelayConfig) -> web.Application:
-    """Create and configure the aiohttp application."""
+    """Create and configure the aiohttp application.
+
+    TEST-ONLY factory: production serves ``plugin/relay/routes.py``'s router
+    in-process under ``/api/plugins/hermes-relay``, so nothing here ever opens
+    a listener — this only *builds* the ``web.Application`` (routes + hooks)
+    for the test suite to exercise the handlers through aiohttp's test client.
+    """
     # aiohttp's default client_max_size (1 MiB) would short-circuit
     # phone uploads at the aiohttp layer, returning a plain-text 413
     # before our handlers can produce the structured JSON error
@@ -5296,205 +5305,11 @@ def _create_ssl_context(config: RelayConfig) -> ssl.SSLContext | None:
 
 
 def main() -> None:
-    """Parse CLI arguments and start the relay server."""
-    parser = argparse.ArgumentParser(
-        description="Hermes Agent Assistant Server — WSS server for the Android app"
-    )
-    parser.add_argument(
-        "--host",
-        default=None,
-        help="Bind address (default: 0.0.0.0, or RELAY_HOST env)",
-    )
-    parser.add_argument(
-        "--port",
-        type=int,
-        default=None,
-        help="Listen port (default: 8767, or RELAY_PORT env)",
-    )
-    parser.add_argument(
-        "--no-ssl",
-        action="store_true",
-        help="Disable SSL (development only — never use in production)",
-    )
-    parser.add_argument(
-        "--config",
-        default=None,
-        help="Path to Hermes config YAML (default: ~/.hermes/config.yaml)",
-    )
-    parser.add_argument(
-        "--webapi-url",
-        default=None,
-        help="Hermes WebAPI base URL (default: http://localhost:8642)",
-    )
-    parser.add_argument(
-        "--secure-link",
-        action=argparse.BooleanOptionalAction,
-        default=None,
-        help=(
-            "Enable or disable Hermes Secure Link pinned-TLS ingress "
-            "(default: RELAY_SECURE_LINK_ENABLED; legacy "
-            "RELAY_SECURE_PROXY_ENABLED remains supported)"
-        ),
-    )
-    parser.add_argument(
-        "--secure-link-host",
-        default=None,
-        help=(
-            "Hermes Secure Link bind/advertised host "
-            "(default: 0.0.0.0, or RELAY_SECURE_LINK_HOST)"
-        ),
-    )
-    parser.add_argument(
-        "--secure-link-port",
-        type=int,
-        default=None,
-        help=(
-            "Hermes Secure Link TLS port "
-            "(default: 9443, or RELAY_SECURE_LINK_PORT)"
-        ),
-    )
-    parser.add_argument(
-        "--log-level",
-        default=None,
-        choices=["DEBUG", "INFO", "WARNING", "ERROR"],
-        help="Log level (default: INFO, or RELAY_LOG_LEVEL env)",
-    )
-    parser.add_argument(
-        "--pairing-code",
-        metavar="CODE",
-        default=None,
-        help=(
-            "Pre-register a pairing code at startup (6 chars from A-Z / 0-9). "
-            "Use this when the phone generates the code and displays it in "
-            "the app — pass the same code here so the relay accepts it. "
-            "Can also be set via RELAY_PAIRING_CODE."
-        ),
-    )
-    parser.add_argument(
-        "--allow-insecure-api-key",
-        "--allow-insecure-api-bearer",
-        action="store_true",
-        dest="allow_insecure_api_bearer",
-        help=(
-            "Allow Hermes API-key voice auth over non-loopback plain HTTP "
-            "(local LAN testing only)."
-        ),
-    )
-    parser.add_argument(
-        "--version",
-        action="version",
-        version=f"Hermes Agent Assistant {__version__}",
-    )
+    """Retired CLI entry point (``python -m plugin.relay``, ``hermes relay start``).
 
-    args = parser.parse_args()
-
-    # Build config from env first, then override with CLI args
-    config = RelayConfig.from_env()
-
-    if args.host is not None:
-        config.host = args.host
-    if args.port is not None:
-        config.port = args.port
-    if args.config is not None:
-        config.hermes_config_path = args.config
-    if args.webapi_url is not None:
-        config.webapi_url = args.webapi_url
-    if args.secure_link is not None:
-        config.secure_proxy_enabled = args.secure_link
-    if args.secure_link_host is not None:
-        config.secure_proxy_host = args.secure_link_host
-    if args.secure_link_port is not None:
-        config.secure_proxy_port = args.secure_link_port
-    if args.config is not None or args.webapi_url is not None:
-        # Reload profiles with any CLI-overridden Hermes home or API base URL.
-        from .config import _load_profiles
-        config.profiles = _load_profiles(
-            config.hermes_config_path,
-            enabled=config.profile_discovery_enabled,
-            base_api_url=config.webapi_url,
-        )
-    if args.log_level is not None:
-        config.log_level = args.log_level
-    if args.no_ssl:
-        config.ssl_cert = None
-        config.ssl_key = None
-    if args.allow_insecure_api_bearer:
-        config.allow_insecure_api_bearer = True
-
-    # Configure logging
-    logging.basicConfig(
-        level=getattr(logging, config.log_level, logging.INFO),
-        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-        datefmt="%Y-%m-%d %H:%M:%S",
-    )
-
-    # Build the app
-    app = create_app(config)
-
-    # Pre-register a pairing code from CLI/env so the relay will accept it
-    # when the phone sends its locally-generated code during auth.
-    import os as _os
-    preset_code = args.pairing_code or _os.environ.get("RELAY_PAIRING_CODE")
-    if preset_code:
-        server: RelayServer = app["server"]
-        if server.pairing.register_code(preset_code):
-            logger.info("Pre-registered pairing code from CLI: %s", preset_code.upper())
-        else:
-            logger.error(
-                "Failed to pre-register pairing code %r — must be %d chars from %s",
-                preset_code,
-                6,
-                "A-Z2-9 (no ambiguous 0/1/I/O)",
-            )
-            sys.exit(2)
-
-    # SSL context
-    ssl_ctx = None if args.no_ssl else _create_ssl_context(config)
-
-    if ssl_ctx is None and not args.no_ssl:
-        logger.warning(
-            "No SSL cert/key configured. Use --no-ssl for development, "
-            "or set RELAY_SSL_CERT and RELAY_SSL_KEY for production."
-        )
-
-    # Log startup info
-    scheme = "wss" if ssl_ctx else "ws"
-    logger.info(
-        "Starting Relay Server v%s on %s://%s:%d",
-        __version__,
-        scheme,
-        config.host,
-        config.port,
-    )
-    logger.info("WebAPI target: %s", config.webapi_url)
-    if config.secure_proxy_enabled:
-        logger.info(
-            "%s: enabled on %s:%d",
-            SECURE_LINK_NAME,
-            config.secure_proxy_host,
-            config.secure_proxy_port,
-        )
-    else:
-        logger.info(
-            "%s: disabled (enable with --secure-link or "
-            "RELAY_SECURE_LINK_ENABLED=1)",
-            SECURE_LINK_NAME,
-        )
-    logger.info(
-        "Profile discovery: %s",
-        "enabled" if config.profile_discovery_enabled else "disabled",
-    )
-    logger.info(
-        "Profiles loaded: %s",
-        ", ".join(p["name"] for p in config.profiles) if config.profiles else "(none)",
-    )
-
-    # Run the server
-    web.run_app(
-        app,
-        host=config.host,
-        port=config.port,
-        ssl_context=ssl_ctx,
-        access_log=None,  # Media URLs carry private tokens or absolute paths.
-        print=None,  # Suppress aiohttp's default startup banner
-    )
+    The argparse parsing, SSL setup and ``web.run_app`` call that used to own
+    ``:8767`` left with the standalone listener: the relay's lifecycle belongs
+    to the host now — ``RelayCore.ensure_started()`` on first use and
+    ``RelayCore.shutdown()`` on plugin disable. Report that and return.
+    """
+    print("in-process, served by the webapp")

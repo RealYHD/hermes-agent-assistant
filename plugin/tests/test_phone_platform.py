@@ -172,7 +172,11 @@ class GatingTests(_EnvIsolated):
 
 class RelayUrlTests(_EnvIsolated):
     def test_default(self) -> None:
-        self.assertEqual(pp._relay_base_url(), "http://127.0.0.1:8767")
+        # Option A: the webapp host's loopback plugin ingress.
+        self.assertEqual(
+            pp._relay_base_url(),
+            "http://127.0.0.1:9119/api/plugins/hermes-relay",
+        )
 
     def test_explicit_phone_relay_url_wins(self) -> None:
         os.environ["PHONE_RELAY_URL"] = "https://relay.example:9000/"
@@ -217,7 +221,9 @@ class PayloadTests(_EnvIsolated):
         self.assertEqual(p["text"], "hello")
         self.assertEqual(p["title"], "Phone")
         self.assertIsNone(p["surfacing"])
-        self.assertEqual(p["metadata"], {})
+        # Option A payloads always carry the session context metadata.
+        self.assertEqual(set(p["metadata"]), {"session_context"})
+        self.assertEqual(p["metadata"]["session_context"]["chat_id"], "phone")
 
     def test_home_channel_env(self) -> None:
         os.environ["PHONE_HOME_CHANNEL"] = "dev-phone"
@@ -237,8 +243,11 @@ class PayloadTests(_EnvIsolated):
         )
         self.assertEqual(p["surfacing"], "inbox")
         self.assertEqual(p["title"], "Alert")
-        # Lifted keys removed; other metadata preserved.
-        self.assertEqual(p["metadata"], {"k": "v"})
+        # Lifted keys removed; other metadata preserved alongside the
+        # always-present session context.
+        self.assertEqual(p["metadata"]["k"], "v")
+        self.assertEqual(set(p["metadata"]), {"k", "session_context"})
+        self.assertEqual(p["metadata"]["session_context"]["chat_id"], "c")
 
     def test_explicit_surfacing_arg_wins(self) -> None:
         p = pp._build_message_payload(
@@ -262,7 +271,10 @@ class EnvEnablementTests(_EnvIsolated):
         assert seed is not None
         self.assertTrue(seed["enabled"])
         self.assertEqual(seed["home_channel"], {"chat_id": "myphone", "name": "Phone"})
-        self.assertEqual(seed["relay_url"], "http://127.0.0.1:8767")
+        self.assertEqual(
+            seed["relay_url"],
+            "http://127.0.0.1:9119/api/plugins/hermes-relay",
+        )
         self.assertFalse(seed["typing_indicator"])
 
 

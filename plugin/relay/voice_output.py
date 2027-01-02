@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from aiohttp import WSMsgType, web
+from starlette.websockets import WebSocket
 
 from ..voice_lab.expressions import VoiceExpression
 from ..voice_lab.metrics import MetricsRecorder
@@ -51,7 +52,12 @@ from .provider_options import (
     validate_provider_selection,
 )
 from . import upstream_voice
-from .realtime_voice import _read_relay_xai_oauth_token
+from .realtime_voice import (
+    StarletteVoiceSocket,
+    VoiceSocket,
+    _WS_MAX_BYTES,
+    _read_relay_xai_oauth_token,
+)
 from .voice_auth import AuthPrincipal, require_voice_auth
 
 DEFAULT_SAMPLE_RATE = 24000
@@ -89,7 +95,7 @@ class VoiceOutputSession:
     auto_speech_tags: bool = False
     resume_ttl_seconds: float = _RESUME_TTL_SECONDS
     resume_deadline: float | None = None
-    attached_ws: web.WebSocketResponse | None = None
+    attached_ws: VoiceSocket | None = None
     detached_at: float | None = None
     closed: bool = False
     explicit_close_requested: bool = False
@@ -256,7 +262,11 @@ class VoiceOutputHandler:
             }
         )
 
-    async def handle_ws(self, request: web.Request) -> web.StreamResponse:
+    async def _ws_prepare(self, request: web.Request) -> VoiceOutputSession:
+        """Pre-upgrade validation shared by the aiohttp and Starlette
+        entries. Runs before either handshake, so every failure still answers
+        as plain HTTP (404/410/403), exactly like the aiohttp route did when
+        it raised before ``ws.prepare``."""
         if not self.enabled:
             raise web.HTTPNotFound(text="voice output is disabled")
         principal = await require_voice_auth(request, "voice:tts")
@@ -269,9 +279,25 @@ class VoiceOutputHandler:
             raise web.HTTPGone(text="voice output session is closed")
         if not self._auth_matches_session(session, principal, _bearer_from_request(request)):
             raise web.HTTPForbidden(text="voice output session belongs to another principal")
+        return session
 
+    async def handle_ws(self, request: web.Request) -> web.StreamResponse:
+        session = await self._ws_prepare(request)
         ws = web.WebSocketResponse(heartbeat=20.0, max_msg_size=2 * 1024 * 1024)
         await ws.prepare(request)
+        await self._ws_loop(ws, session)
+        return ws
+
+    async def handle_ws_starlette(self, websocket: WebSocket, request: web.Request) -> None:
+        """The in-process router's entry: same prechecks, then a plain accept
+        (no heartbeat — the host owns ping globally) and the same loop over
+        the aiohttp-shaped adapter socket."""
+        session = await self._ws_prepare(request)
+        await websocket.accept()
+        ws = StarletteVoiceSocket(websocket, max_msg_size=_WS_MAX_BYTES)
+        await self._ws_loop(ws, session)
+
+    async def _ws_loop(self, ws: VoiceSocket, session: VoiceOutputSession) -> None:
         was_detached = session.detached_at is not None
         session.attached_ws = ws
         if not was_detached:
@@ -340,7 +366,6 @@ class VoiceOutputHandler:
                 await self._close_session(session, "closed")
             else:
                 await self._detach_session(session, "websocket_disconnected")
-        return ws
 
     @property
     def enabled(self) -> bool:
@@ -412,7 +437,7 @@ class VoiceOutputHandler:
 
     async def _handle_resume_message(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: VoiceOutputSession,
         payload: dict[str, Any],
     ) -> None:
@@ -482,7 +507,7 @@ class VoiceOutputHandler:
 
     async def _replay_session_events(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: VoiceOutputSession,
         *,
         last_event_id: int,
@@ -628,7 +653,7 @@ class VoiceOutputHandler:
 
     async def _run_response(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: VoiceOutputSession,
         payload: dict[str, Any],
     ) -> None:
@@ -913,7 +938,7 @@ class VoiceOutputHandler:
 
     async def _send(
         self,
-        ws: web.WebSocketResponse | None,
+        ws: VoiceSocket | None,
         session: VoiceOutputSession,
         event: dict[str, Any],
         *,
@@ -942,7 +967,7 @@ class VoiceOutputHandler:
 
     async def _send_error(
         self,
-        ws: web.WebSocketResponse,
+        ws: VoiceSocket,
         session: VoiceOutputSession,
         message: str,
         **data: Any,

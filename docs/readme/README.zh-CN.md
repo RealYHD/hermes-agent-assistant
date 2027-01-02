@@ -33,10 +33,9 @@ Hermes-Relay 提供原生界面和可选扩展。
    ```bash
    hermes plugins install Codename-11/hermes-relay/plugin --enable
    hermes relay doctor
-   hermes relay start --no-ssl
    ```
 
-   `--no-ssl` 仅限可信局域网或 VPN。然后在 Dashboard 中通过 **Relay → Pair new device** 配对。
+   Relay 在 webapp 进程内的 `/api/plugins/hermes-relay` 中运行，没有独立服务器（`hermes relay start` 已停用）。然后在 Dashboard 中通过 **Relay → Pair new device** 配对。
 
 ## 了解更多
 

@@ -25,10 +25,10 @@ import {
   payloadToRelayCandidates,
   probeCandidatesByPriority,
   relayPairingCodeFromPayload,
-  secureFirstCandidates,
-  isDashboardRelayIngressCandidate
+  secureFirstCandidates
 } from '../pairingQr.js'
-import { DEFAULT_RELAY_PORT, normalizeRelayUrl, resolveFirstRunUrl } from '../relayUrlPrompt.js'
+import { normalizeRelayUrl, resolveFirstRunUrl } from '../relayUrlPrompt.js'
+import { DASHBOARD_TRANSPORT_PATH } from '../endpoint.js'
 import { saveSession } from '../remoteSessions.js'
 import { ensureToolsConsent } from '../tools/consent.js'
 import { RelayTransport } from '../transport/RelayTransport.js'
@@ -55,8 +55,8 @@ const PAIR_USAGE: UsageSpec = {
   ],
   examples: [
     'hermes-relay pair --pair-qr "hermes-relay://pair?payload=…"',
-    'hermes-relay pair --remote ws://192.168.1.50:8767',
-    'hermes-relay pair ABC123 --remote ws://host:8767 --grant-tools'
+    `hermes-relay pair --remote wss://home.example${DASHBOARD_TRANSPORT_PATH}`,
+    `hermes-relay pair ABC123 --remote ws://192.168.1.50:9119${DASHBOARD_TRANSPORT_PATH} --grant-tools`
   ]
 }
 
@@ -68,7 +68,7 @@ function resolveRemote(args: ParsedArgs): string | null {
   }
   const norm = normalizeRelayUrl(raw)
   if (norm.added) {
-    process.stderr.write(`  (no port given — using :${DEFAULT_RELAY_PORT})\n`)
+    process.stderr.write(`  (no transport path — using ${DASHBOARD_TRANSPORT_PATH})\n`)
   }
   return norm.url
 }
@@ -134,8 +134,7 @@ async function resolvePairTarget(args: ParsedArgs): Promise<PairTarget | { error
         address.password = ''
         address.search = ''
         address.hash = ''
-        const compatibility = isDashboardRelayIngressCandidate(candidate) ? ' — Dashboard authentication unsupported by CLI+UI' : ''
-        process.stderr.write(`  ${candidateDisplayLabel(candidate)} ${address.toString()} (${protocol}, port ${port})${compatibility}\n`)
+        process.stderr.write(`  ${candidateDisplayLabel(candidate)} ${address.toString()} (${protocol}, port ${port})\n`)
       } catch {
         process.stderr.write(`  ${candidateDisplayLabel(candidate)}: invalid Relay URL\n`)
       }

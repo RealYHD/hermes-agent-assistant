@@ -1,9 +1,26 @@
 """Lifecycle hooks for the Hermes Agent Assistant plugin.
 
-Registered via ``ctx.register_hook(...)``. Session-start performs a single
-fast, fully-guarded loopback health probe. Turn-boundary hooks also persist the
-stable credential-pool entry selected by the live Gateway session so Relay can
+Registered via ``ctx.register_hook(...)``. Session-start takes a cheap
+in-process RelayCore snapshot (the standalone ``:8767`` listener is gone) and
+performs the relay's lazy init; turn-boundary hooks also persist the stable
+credential-pool entry selected by the live Gateway session so Relay can
 report the correct account without ever receiving its token.
+
+In-process relay lifecycle (Option A)
+-------------------------------------
+There is no lifespan hook to hang this off — the host webapp runs
+``lifespan='off'`` and uvicorn never cancels tasks a router started — so this
+module owns both halves:
+
+* ``ensure_relay_runtime()`` (from ``on_session_start``) schedules
+  ``RelayCore.ensure_started()``: the supervisor loops and the
+  ``RELAY_PAIRING_CODE`` preset the retired ``hermes relay start`` used to
+  do. Idempotent, and scheduled rather than awaited.
+* ``arm_relay_disable_watch()`` (from ``register_hooks``) starts the
+  plugin-disable watcher that awaits ``RelayCore.shutdown()`` — the only
+  thing that cancels the TaskSupervisor loops. It polls the same gate
+  routes.py's per-connection drain uses, spawned through ``ctx.spawn_task``
+  when the host offers it (so a plugin unload cancels it too).
 
 IMPORTANT — runs in the gateway process
 ---------------------------------------
@@ -12,25 +29,24 @@ IMPORTANT — runs in the gateway process
 The host already wraps each callback in its own ``try/except``, but this
 handler MUST independently stay cheap and non-throwing:
 
-  * No blocking work, no heavy I/O — only a single ``GET /health`` with a
-    tight (0.5s) timeout against loopback.
+  * No blocking work, no heavy I/O, no sockets — reading the existing core
+    singleton and scheduling one task; no relay imports until the relay is
+    actually in use.
   * Everything wrapped in ``try/except``; any failure is swallowed and
     logged at DEBUG so it can NEVER slow down or crash a session.
-  * No network calls off-host — loopback only (127.0.0.1).
 
 The cached snapshot is intentionally lightweight: it lets other code (or a
-future context contribution) know whether the relay was reachable at
-session start without re-probing. We deliberately do NOT inject context
-into the turn here — keeping the hook a pure, side-effect-light observer.
+future context contribution) know whether the relay core was up in this
+process at session start. We deliberately do NOT inject context into the
+turn here — keeping the hook a pure, side-effect-light observer.
 """
 
 from __future__ import annotations
 
-import json
+import asyncio
 import logging
+import sys
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -43,42 +59,158 @@ logger = logging.getLogger(__name__)
 #    "clients": int|None, "sessions": int|None, "error": str|None}
 _LAST_HEALTH: Optional[Dict[str, Any]] = None
 
-# Tight timeout — this runs in the gateway hot path. A relay that doesn't
-# answer within half a second is treated as "not reachable" and we move on.
-_HEALTH_TIMEOUT_S = 0.5
+# ── In-process relay lifecycle (Option A) ───────────────────────────────────
+# The standalone :8767 listener is gone: RelayCore lives in THIS process, so
+# starting it and tearing it down both hang off this module — the host has no
+# plugin lifespan hook (its webapp runs ``lifespan='off'``) and uvicorn never
+# cancels tasks a router started.
+
+#: Plugin-disable poll cadence — the same 2 s routes.py's per-connection drain
+#: watcher uses, so sockets and the core flip on one signal.
+_DISABLE_POLL_SECONDS = 2.0
+
+# The plugin ctx (captured at register, for host-supervised ``spawn_task``)
+# and the two lifecycle tasks we own. Both tasks are None until first use.
+_RELAY_CTX: Any = None
+_RELAY_START_TASK: Optional["asyncio.Task[Any]"] = None
+_RELAY_WATCH_TASK: Optional["asyncio.Task[Any]"] = None
 
 
-def _relay_port() -> int:
-    """Resolve the loopback relay port (``$RELAY_PORT`` or 8767 default)."""
-    import os
+def _existing_core() -> Any:
+    """The RelayCore singleton if it exists, without importing the relay.
 
-    raw = (os.environ.get("RELAY_PORT") or "").strip()
-    if raw:
+    Mirrors ``relay.core.current_core``'s read of the stable
+    ``_hermes_relay_plugin_pkg`` bucket (attribute ``hermes_relay_core``), so
+    the watcher can idle from plugin load onward without dragging server.py's
+    import graph in before anything actually needs the relay.
+    """
+    pkg = sys.modules.get("_hermes_relay_plugin_pkg")
+    if pkg is None:
+        return None
+    return getattr(pkg, "hermes_relay_core", None)
+
+
+def _spawn_lifecycle_task(coro: Any, name: str) -> Optional["asyncio.Task[Any]"]:
+    """Spawn one lifecycle coroutine.
+
+    Prefers the host's ``ctx.spawn_task`` (supervised: a plugin unload or
+    force-reload cancels it) and falls back to a plain task on the running
+    loop. Returns ``None`` when no loop can take it; the coroutine is closed
+    in that case so it never leaks an "unawaited coroutine" warning.
+    """
+    ctx = _RELAY_CTX
+    if ctx is not None:
+        spawn = getattr(ctx, "spawn_task", None)
+        if callable(spawn):
+            try:
+                return spawn(coro, name=name)
+            except (AttributeError, RuntimeError, TypeError):
+                pass  # older host without spawn_task, or no running loop yet
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        coro.close()
+        logger.debug("no running loop; relay task %s not spawned", name)
+        return None
+    try:
+        return loop.create_task(coro, name=name)
+    except Exception:  # noqa: BLE001 — arming must never raise into a hook
+        coro.close()
+        logger.debug("relay task %s could not be spawned", name, exc_info=True)
+        return None
+
+
+async def _relay_start() -> None:
+    """``RelayCore.ensure_started()``: supervisor loops + pairing-code preset."""
+    try:
+        from .relay.core import get_core
+
+        await get_core().ensure_started()
+    except Exception:  # noqa: BLE001 — lifecycle must never surface in a hook
+        logger.warning("in-process relay core failed to start", exc_info=True)
+
+
+async def _relay_disable_watch() -> None:
+    """Await ``RelayCore.shutdown()`` once the plugin reports disabled.
+
+    ``shutdown`` is what explicitly cancels the TaskSupervisor loops — uvicorn
+    will not — plus per-client tasks and channel handlers. The gate is the
+    same tri-state check routes.py's per-connection drain polls (never act on
+    ``None``: a bare environment has no dashboard that could disable us).
+    While no core exists there is nothing to tear down, so the loop idles
+    without importing the relay.
+    """
+    while True:
+        await asyncio.sleep(_DISABLE_POLL_SECONDS)
+        core = _existing_core()
+        if core is None:
+            continue
+        from .relay.routes import _dashboard_plugin_state
+
+        if _dashboard_plugin_state() is not False:
+            continue
+        logger.info("Relay plugin disabled — shutting the in-process relay core down")
         try:
-            return int(raw)
-        except ValueError:
-            return 8767
-    return 8767
+            await core.shutdown()
+        except Exception:  # noqa: BLE001 — teardown logs and finishes regardless
+            logger.warning("relay core shutdown failed", exc_info=True)
+        return
+
+
+def arm_relay_disable_watch() -> bool:
+    """Arm the plugin-disable watcher once (idempotent, never raises)."""
+    global _RELAY_WATCH_TASK
+    try:
+        task = _RELAY_WATCH_TASK
+        if task is not None and not task.done():
+            return True
+        _RELAY_WATCH_TASK = _spawn_lifecycle_task(
+            _relay_disable_watch(), "relay-disable-watch"
+        )
+        return _RELAY_WATCH_TASK is not None
+    except Exception:  # noqa: BLE001 — arming must never break plugin load
+        logger.debug("relay disable watcher not armed", exc_info=True)
+        return False
+
+
+def ensure_relay_runtime() -> None:
+    """Lazy-init RelayCore and arm the disable watcher (idempotent, never raises).
+
+    Scheduled rather than awaited: ``on_session_start`` sits on the
+    conversation hot path. With no running loop here, ``routes.py``'s first
+    request/socket still starts the core itself (its own ``ensure_started``);
+    only the watcher waits for this call or the ctx spawn at register time.
+    """
+    global _RELAY_START_TASK
+    try:
+        task = _RELAY_START_TASK
+        if task is None or task.done():
+            _RELAY_START_TASK = _spawn_lifecycle_task(_relay_start(), "relay-core-start")
+    except Exception:  # noqa: BLE001 — never throw out of a hook
+        logger.debug("relay core start not scheduled", exc_info=True)
+    arm_relay_disable_watch()
 
 
 def get_last_health() -> Optional[Dict[str, Any]]:
-    """Return the most recent session-start health snapshot, if any."""
+    """Return the most recent session-start relay snapshot, if any."""
     return _LAST_HEALTH
 
 
 def on_session_start(**kwargs: Any) -> None:
-    """Cheap, non-throwing relay-availability probe at session start.
+    """Cheap, non-throwing in-process relay snapshot at session start.
 
     Accepts ``**kwargs`` only — the host passes ``session_id``, ``model``,
     ``platform``, and a framework-injected ``telemetry_schema_version`` (and
     may add more later). We read none of them; ``**kwargs`` keeps this
     forward-compatible and prevents a signature mismatch from ever raising.
 
+    Also the relay's first gateway-side use: schedules
+    ``RelayCore.ensure_started()`` and arms the plugin-disable watcher (both
+    idempotent, both scheduled — never awaited on this hot path).
+
     Returns ``None`` (no context injection) so this stays a pure observer.
     """
     global _LAST_HEALTH
-    port = _relay_port()
-    url = f"http://127.0.0.1:{port}/health"
     snapshot: Dict[str, Any] = {
         "reachable": False,
         "checked_at": time.time(),
@@ -88,28 +220,36 @@ def on_session_start(**kwargs: Any) -> None:
         "error": None,
     }
     try:
-        req = urllib.request.Request(url, method="GET")
-        with urllib.request.urlopen(req, timeout=_HEALTH_TIMEOUT_S) as resp:
-            body = resp.read().decode("utf-8")
-        data = json.loads(body)
-        if isinstance(data, dict):
-            snapshot["reachable"] = True
-            snapshot["version"] = data.get("version")
-            snapshot["clients"] = data.get("clients")
-            snapshot["sessions"] = data.get("sessions")
-            logger.debug(
-                "hermes-relay reachable at session start "
-                "(v%s, clients=%s, sessions=%s)",
-                snapshot["version"], snapshot["clients"], snapshot["sessions"],
-            )
-    except (urllib.error.URLError, urllib.error.HTTPError, OSError, ValueError) as exc:
-        # Relay not running / not reachable / bad body — all expected and
-        # benign. Record it and move on; never propagate.
-        snapshot["error"] = str(exc)
-        logger.debug("hermes-relay not reachable at session start: %s", exc)
+        ensure_relay_runtime()
     except Exception as exc:  # noqa: BLE001 — belt-and-suspenders, never throw
         snapshot["error"] = str(exc)
-        logger.debug("on_session_start relay probe failed: %s", exc)
+        logger.debug("relay runtime init skipped: %s", exc)
+    try:
+        core = _existing_core()
+        if core is None:
+            # First use just scheduled the start — no core object yet (and
+            # nothing has dialled a relay route either, or routes.py would
+            # have constructed it there).
+            snapshot["error"] = "relay core starting"
+        else:
+            from .relay import __version__ as relay_version
+
+            snapshot.update(
+                reachable=True,
+                version=relay_version,
+                clients=core.client_count,
+                sessions=core.sessions.active_count(),
+            )
+            logger.debug(
+                "hermes-relay core in-process at session start "
+                "(v%s, clients=%s, sessions=%s)",
+                relay_version,
+                snapshot["clients"],
+                snapshot["sessions"],
+            )
+    except Exception as exc:  # noqa: BLE001 — belt-and-suspenders, never throw
+        snapshot["error"] = str(exc)
+        logger.debug("on_session_start relay snapshot failed: %s", exc)
 
     _LAST_HEALTH = snapshot
     return None
@@ -204,11 +344,19 @@ def capture_active_credential(**kwargs: Any) -> None:
 
 
 def register_hooks(ctx) -> None:
-    """Register the ``on_session_start`` hook with the plugin host.
+    """Register the lifecycle hooks and arm the in-process relay watcher.
 
     Guarded so an older hermes-agent build without ``register_hook`` cannot
-    break tool/CLI/slash registration in :func:`plugin.register`.
+    break tool/CLI/slash registration in :func:`plugin.register`. The ctx is
+    kept for ``spawn_task`` too: the plugin-disable watcher that awaits
+    ``RelayCore.shutdown()`` is host-supervised through it when available
+    (cancelled on plugin unload) and armed here, so a relay core started by
+    any route — not only by a session — is torn down when the plugin is
+    disabled.
     """
+    global _RELAY_CTX
+    _RELAY_CTX = ctx
+    arm_relay_disable_watch()
     try:
         ctx.register_hook("on_session_start", on_session_start)
     except (AttributeError, TypeError, ValueError) as exc:

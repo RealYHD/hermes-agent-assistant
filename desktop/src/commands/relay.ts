@@ -1,11 +1,12 @@
 // relay — inspect the relay SERVER itself (plugin v1.2.0 management surface).
 //
-// Three read surfaces the relay gained but the CLI never exposed:
-//   GET /relay/info      version, uptime, sessions, pending  (LOOPBACK-ONLY)
-//   GET /relay/security  runtime auth toggles                (LOOPBACK-ONLY)
+// Three read surfaces the relay gained but the CLI never exposed, reached
+// at `<transport base>/…`:
+//   GET /relay/info      version, uptime, sessions, pending
+//   GET /relay/security  runtime auth toggles
 //   GET /context/injected what the relay injects into the agent's system
-//                         prompt — loopback OR a relay session bearer, so this
-//                         one works from a remote laptop too.
+//                         prompt — reachable from a remote laptop with the
+//                         stored Relay session.
 //
 // info/security are gated to the relay host (operators); when a remote caller
 // hits them we get a 403 and explain that honestly rather than failing raw.
@@ -15,6 +16,7 @@ import { getActiveDesktopRelayUrl } from '../desktopConfig.js'
 import { formatError } from '../lib/hints.js'
 import { theme as makeTheme, type Theme } from '../lib/theme.js'
 import { printUsage, unknownSubcommand, type UsageSpec } from '../lib/usage.js'
+import { relayHttpBase, relaySessionHeaders } from '../relayHttp.js'
 import { getSession, listSessions } from '../remoteSessions.js'
 
 const RELAY_USAGE: UsageSpec = {
@@ -37,10 +39,7 @@ const RELAY_USAGE: UsageSpec = {
 }
 
 function wsToHttp(url: string): string {
-  const t = url.trim()
-  if (t.startsWith('wss://')) return 'https://' + t.slice(6)
-  if (t.startsWith('ws://')) return 'http://' + t.slice(5)
-  return t
+  return relayHttpBase(url)
 }
 
 async function resolveRemoteAndToken(args: ParsedArgs): Promise<{ url: string; token: string }> {
@@ -68,7 +67,7 @@ async function resolveRemoteAndToken(args: ParsedArgs): Promise<{ url: string; t
   } else if (urls.length === 1) {
     url = urls[0]!
   } else if (urls.length === 0) {
-    throw new Error('No paired relays. Run `hermes-relay pair --remote ws://host:port` first.')
+    throw new Error('No paired relays. Run `hermes-relay pair --remote wss://dashboard.example/api/plugins/hermes-relay/transport` first.')
   } else {
     throw new Error(`Multiple paired relays; pass --remote to pick one (${urls.join(', ')}).`)
   }
@@ -85,7 +84,7 @@ async function getJson(
 ): Promise<{ status: number; body: unknown }> {
   const res = await fetch(httpUrl, {
     method: 'GET',
-    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }
+    headers: { ...relaySessionHeaders(token), Accept: 'application/json' }
   })
   const text = await res.text()
   let body: unknown
@@ -105,7 +104,7 @@ async function deleteJson(
 ): Promise<{ status: number; body: unknown }> {
   const res = await fetch(httpUrl, {
     method: 'DELETE',
-    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }
+    headers: { ...relaySessionHeaders(token), Accept: 'application/json' }
   })
   const text = await res.text()
   let body: unknown

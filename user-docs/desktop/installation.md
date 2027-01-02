@@ -4,7 +4,7 @@ Prebuilt, self-contained CLI binaries ship for Windows x64, Linux x64/arm64, and
 
 ## Prerequisites
 
-- A running Hermes-Relay server reachable from this machine. `curl -s http://<host>:8767/health` should return `{"status":"ok"}`.
+- The Hermes webapp reachable from this machine, serving the relay in-process. `curl -s http://<host>:9119/api/plugins/hermes-relay/transport/health` should return `{"status":"ok"}` — add `-H "X-Hermes-Session-Token: $HERMES_DASHBOARD_SESSION_TOKEN"` on hosts that provision it (a `401` means the header is needed).
 - That's it. The binary is self-contained (Bun-compiled, ~60–110 MB, depending on platform).
 
 If you'd rather install from source, see the [source install](#install-from-source-node-21) section below — but the binary is the recommended path.
@@ -235,7 +235,7 @@ Dev loop — skip the tsc build, run TypeScript directly:
 
 ```bash
 npx tsx src/cli.ts --help
-npx tsx src/cli.ts pair --remote ws://<host>:8767
+npx tsx src/cli.ts pair --remote ws://<host>:9119/api/plugins/hermes-relay/transport
 ```
 
 The package name in `desktop/package.json` is local workspace metadata today. The CLI is not published to npm; use GitHub Release binaries or a local clone with `npm link`.

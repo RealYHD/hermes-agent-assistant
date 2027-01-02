@@ -1,20 +1,31 @@
 """Hermes Agent Assistant phone status CLI — pretty-prints ``GET /bridge/status``.
 
 The symmetric counterpart to ``plugin.pair``: that tool writes phone
-configuration, this tool reads phone state. Consumes the relay's
-``/bridge/status`` loopback endpoint and renders it as a human-friendly
-text block for operators, or raw JSON when piped / scripted.
+configuration, this tool reads phone state. Under Option A the standalone
+``:8767`` listener is gone — the relay router is mounted inside the
+webapp/gateway host, and this tool reads ``/bridge/status`` from that
+surviving surface:
+
+  * in-process, when the calling process already owns the RelayCore
+    (the ``/relay status`` slash inside the gateway), or
+  * over the loopback dashboard plugin ingress
+    (``http://127.0.0.1:<webapp>/api/plugins/hermes-relay/bridge/status``,
+    authenticated with ``X-Hermes-Session-Token``) from the separate
+    ``hermes-status`` process.
+
+The ingress address comes from ``HERMES_RELAY_PLUGIN_BASE`` /
+``HERMES_DASHBOARD_URL``, defaulting to ``http://127.0.0.1:9119``.
 
 Exit codes:
   * ``0`` — relay reachable, phone connected.
-  * ``1`` — relay unreachable (not running, wrong port, loopback blocked).
+  * ``1`` — relay surface unreachable (webapp not running, wrong ingress,
+    loopback blocked, unauthorized).
   * ``2`` — relay reachable but no phone has ever connected (the 503 case).
 
 Usage::
 
     python -m plugin.status             # pretty ANSI output
     python -m plugin.status --json      # raw JSON pass-through
-    python -m plugin.status --port 9000 # override RELAY_PORT
     hermes-status                       # shell shim (installs to ~/.local/bin)
 """
 
@@ -39,19 +50,76 @@ EXIT_NO_PHONE = 2
 # ── Low-level fetch ─────────────────────────────────────────────────────────
 
 
+def _fetch_status_in_process(
+    core,
+) -> tuple[int, Optional[dict], Optional[str]]:
+    """Answer from the resident RelayCore — same contract as the HTTP path.
+
+    Used when the caller lives inside the gateway (the ``/relay status``
+    slash): no socket, no session token, no self-HTTP hop back into the
+    event loop we're running on. Mirrors ``handle_bridge_status``'s
+    mapping: a 503-class BridgeError becomes the phone-disconnected
+    envelope, anything else is unreachable.
+    """
+    try:
+        data = core.bridge.status_payload(None)
+    except Exception as exc:
+        if getattr(exc, "status_code", None) == 503:
+            envelope: dict = {
+                "phone_connected": False,
+                "last_seen_seconds_ago": None,
+                "error": "no phone connected",
+            }
+            return EXIT_NO_PHONE, envelope, "no phone connected"
+        return (
+            EXIT_RELAY_UNREACHABLE,
+            None,
+            f"relay status failed: {type(exc).__name__}: {exc}",
+        )
+    if not isinstance(data, dict):
+        return (
+            EXIT_RELAY_UNREACHABLE,
+            None,
+            "relay returned non-object status payload",
+        )
+    return EXIT_OK, data, None
+
+
 def fetch_status(port: int, timeout_s: float = 5.0) -> tuple[int, Optional[dict], Optional[str]]:
-    """Fetch ``/bridge/status`` from the loopback relay.
+    """Fetch ``/bridge/status`` from the relay's surviving Option A surface.
+
+    In-process first: when this process owns the RelayCore the bridge state
+    is read directly (see ``_fetch_status_in_process``). Otherwise the
+    request goes to the loopback dashboard plugin ingress
+    (``GET /api/plugins/hermes-relay/bridge/status``) with
+    ``X-Hermes-Session-Token`` — the standalone ``:8767`` listener no longer
+    exists.
+
+    ``port`` is the legacy direct-relay port: accepted for call-site
+    compatibility and ignored (configure the ingress via
+    ``HERMES_RELAY_PLUGIN_BASE`` / ``HERMES_DASHBOARD_URL``).
 
     Returns a ``(exit_code, data, error_message)`` triple:
 
     * ``(EXIT_OK, data, None)``               — connected, normal success.
     * ``(EXIT_NO_PHONE, data, error)``        — relay alive, returned 503,
       body carries the phone-disconnected envelope.
-    * ``(EXIT_RELAY_UNREACHABLE, None, msg)`` — relay can't be reached
-      on loopback at all.
+    * ``(EXIT_RELAY_UNREACHABLE, None, msg)`` — relay surface can't be
+      reached at all.
     """
-    url = f"http://127.0.0.1:{port}/bridge/status"
-    req = urllib.request.Request(url, method="GET")
+    from .pair import (
+        RELAY_PLUGIN_PREFIX,
+        _relay_plugin_http_base,
+        _session_token_headers,
+        _current_relay_core,
+    )
+
+    core = _current_relay_core()
+    if core is not None:
+        return _fetch_status_in_process(core)
+
+    url = f"{_relay_plugin_http_base()}{RELAY_PLUGIN_PREFIX}/bridge/status"
+    req = urllib.request.Request(url, headers=_session_token_headers(), method="GET")
     try:
         with urllib.request.urlopen(req, timeout=timeout_s) as resp:
             raw = resp.read().decode("utf-8")
@@ -310,15 +378,20 @@ def status_command(args: argparse.Namespace) -> int:
     palette = _Palette(sys.stdout.isatty())
 
     if code == EXIT_RELAY_UNREACHABLE:
+        from .pair import RELAY_PLUGIN_PREFIX, _relay_plugin_http_base
+
+        ingress = f"{_relay_plugin_http_base()}{RELAY_PLUGIN_PREFIX}"
         msg = err or "relay unreachable"
         sys.stderr.write(
-            f"\n  {palette.bad('[error]')} Cannot reach hermes-relay on "
-            f"127.0.0.1:{port}\n"
+            f"\n  {palette.bad('[error]')} Cannot reach hermes-relay at "
+            f"{ingress}\n"
         )
         sys.stderr.write(f"  {palette.dim}{msg}{palette.reset}\n")
         sys.stderr.write(
-            f"  {palette.dim}Is the relay running? "
-            f"Try: systemctl --user status hermes-relay{palette.reset}\n\n"
+            f"  {palette.dim}The relay is in-process, served by the webapp — "
+            f"is `hermes dashboard` running,\n"
+            f"  and is HERMES_DASHBOARD_SESSION_TOKEN exported for "
+            f"host-side probes?{palette.reset}\n\n"
         )
         return code
 
@@ -340,7 +413,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         description=(
             "Print the current state of the paired Hermes Agent Assistant Android "
             "phone — connection, device info, bridge permissions, safety "
-            "rails. Reads from the relay's /bridge/status loopback endpoint."
+            "rails. Reads /bridge/status from the in-process relay surface "
+            "(resident core, or the loopback dashboard plugin ingress)."
         ),
     )
     parser.add_argument(
@@ -352,7 +426,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         "--port",
         type=int,
         default=None,
-        help="Override the relay port (default: $RELAY_PORT or 8767)",
+        help=(
+            "Legacy direct-relay port — ignored (the standalone listener is "
+            "retired); configure the ingress via HERMES_RELAY_PLUGIN_BASE / "
+            "HERMES_DASHBOARD_URL"
+        ),
     )
     args = parser.parse_args(argv)
     return status_command(args)

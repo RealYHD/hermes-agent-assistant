@@ -137,7 +137,10 @@ Invoke-Capture "$adb devices -l" (Join-Path $runDir "adb-devices.txt") | Out-Nul
 $windowBefore = Invoke-Capture "$adb shell dumpsys window" (Join-Path $runDir "window-before.txt")
 Invoke-Capture "$adb shell dumpsys package $Package" (Join-Path $runDir "package.txt") | Out-Null
 Invoke-Capture "$adb shell dumpsys connectivity | Select-String -Pattern 'Active default network|NetworkAgentInfo|LinkProperties|TRANSPORT_|validated|Capabilities' | Select-Object -First 260" (Join-Path $runDir "connectivity-before.txt") | Out-Null
-Invoke-Capture "ssh $RemoteHost 'systemctl --user is-active hermes-relay.service && curl -fsS http://127.0.0.1:8767/health'" (Join-Path $runDir "relay-health-before.txt") | Out-Null
+# The relay runs in-process under the Dashboard webapp host — there is no
+# separate hermes-relay.service — so its health is the host transport surface
+# and its logs land in the dashboard journal.
+Invoke-Capture "ssh $RemoteHost 'curl -fsS http://127.0.0.1:9119/api/plugins/hermes-relay/transport/health'" (Join-Path $runDir "relay-health-before.txt") | Out-Null
 
 $locked = Test-DeviceLocked $windowBefore
 if ($locked) {
@@ -182,12 +185,12 @@ if (-not $CaptureOnly) {
 
 $adbPattern = "VoiceViewModel|RelayVoiceClient|EndpointResolver|VoiceHandoff|handoff|Trying voice route|Route changed|Waiting for route|Voice reconnected|Caught up|voice/output|voice.response|voice.audio|voice.session|voice.replay|session.resume|replayed|RealtimePcmPlayer|BargeIn|transcribe|synthesize|auth.ok|sendMessage|tool|ConnectionManager|endpoint fallback|probeAndReconnect|scheduleReconnect|tailscale|reachable"
 $journalPattern = "Client connected|Client disconnected|voice.output|voice/output|voice/realtime|voice.session|voice.replay|session.resume|detached|resumed|resume_failed|voice/config|voice/transcribe|voice/synthesize|ERROR|Traceback"
-$journalCommand = 'journalctl --user -u hermes-relay.service --since "' + $SinceMinutes + ' minutes ago" --no-pager | grep -E "' + $journalPattern + '" | tail -160'
+$journalCommand = 'journalctl --user -u hermes-dashboard.service --since "' + $SinceMinutes + ' minutes ago" --no-pager | grep -E "' + $journalPattern + '" | tail -160'
 
 Invoke-Capture "$adb logcat -d -v time" (Join-Path $runDir "adb-logcat-full.txt") | Out-Null
 Invoke-Capture "$adb logcat -d -v time | Select-String -Pattern '$adbPattern' | Select-Object -Last 260" (Join-Path $runDir "adb-logcat-voice.txt") | Out-Null
 Invoke-Capture "ssh $RemoteHost '$journalCommand'" (Join-Path $runDir "relay-journal-voice.txt") | Out-Null
-Invoke-Capture "ssh $RemoteHost 'systemctl --user is-active hermes-relay.service && curl -fsS http://127.0.0.1:8767/health'" (Join-Path $runDir "relay-health-after.txt") | Out-Null
+Invoke-Capture "ssh $RemoteHost 'curl -fsS http://127.0.0.1:9119/api/plugins/hermes-relay/transport/health'" (Join-Path $runDir "relay-health-after.txt") | Out-Null
 Invoke-Capture "$adb shell dumpsys connectivity | Select-String -Pattern 'Active default network|NetworkAgentInfo|LinkProperties|TRANSPORT_|validated|Capabilities' | Select-Object -First 260" (Join-Path $runDir "connectivity-after.txt") | Out-Null
 Invoke-Capture "$adb shell dumpsys window" (Join-Path $runDir "window-after.txt") | Out-Null
 

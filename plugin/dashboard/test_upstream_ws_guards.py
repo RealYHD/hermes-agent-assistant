@@ -2,6 +2,11 @@
 
 Set HERMES_RELAY_TEST_UPSTREAM=1 and put a current hermes-agent checkout on
 PYTHONPATH. Missing upstream dependencies then fail rather than silently skip.
+
+The relay side of these tests is the in-process ``routes.transport_ws`` (the
+:8767 listener and the proxy hop that used to reach it are gone): the module
+lifecycle borrowed from ``test_plugin_api`` pins the hermetic RelayCore, and
+``_assert_denied`` fails if a denied upgrade ever reaches the relay socket.
 """
 from __future__ import annotations
 
@@ -9,7 +14,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from typing import Any
 
 from fastapi import FastAPI
@@ -18,6 +23,20 @@ from starlette.websockets import WebSocketDisconnect
 
 from plugin.dashboard import plugin_api
 from plugin.dashboard import test_plugin_api as transport_tests
+from plugin.relay import routes as relay_routes
+from plugin.relay.core import get_core
+
+
+def setUpModule() -> None:
+    # Same hermetic core lifecycle as test_plugin_api — this suite drives the
+    # same in-process relay socket, so the singleton must be pinned (in-memory
+    # sessions, temp HERMES_HOME) and owned by a stable portal before any
+    # test connects.
+    transport_tests._start_core_lifecycle()
+
+
+def tearDownModule() -> None:
+    transport_tests._stop_core_lifecycle()
 
 
 @unittest.skipUnless(os.environ.get("HERMES_RELAY_TEST_UPSTREAM") == "1", "opt-in upstream conformance")
@@ -26,10 +45,10 @@ class UpstreamWebSocketGuardTests(unittest.TestCase):
 
     def setUp(self) -> None:
         home = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.enterContext(patch.dict(os.environ, {
-            "HERMES_HOME": str(home),
-            "HERMES_RELAY_DASHBOARD_PROXY_SECRET": "integration-test-secret",
-        }))
+        # HERMES_HOME only: the dashboard proxy secret went with the deleted
+        # :8767 hop — these tests never present it (the socket peer is never
+        # loopback from the host-guard perspective).
+        self.enterContext(patch.dict(os.environ, {"HERMES_HOME": str(home)}))
         self.enterContext(patch.object(Path, "home", return_value=home))
         self.config_path = home / "config.yaml"
         self.config_path.write_text("plugins:\n  enabled: [hermes-relay]\n", encoding="utf-8")
@@ -56,24 +75,27 @@ class UpstreamWebSocketGuardTests(unittest.TestCase):
         self.client = self.enterContext(TestClient(
             app, base_url="http://127.0.0.1", headers={"host": "127.0.0.1"},
         ))
-        self.relay = transport_tests._EphemeralRelay()
-        self.relay.start()
-        self.addCleanup(self.relay.stop)
-        self.enterContext(patch.object(plugin_api, "RELAY_PORT", self.relay.port))
 
     def _ticket(self) -> str:
         return self.tickets.mint_ticket(user_id="test-user", provider="test-provider")
 
     def _assert_denied(self, path: str, **kwargs: Any) -> None:
-        # No connection to the loopback Relay is permitted on a failed guard.
-        with patch.object(plugin_api.aiohttp, "ClientSession", side_effect=AssertionError("Relay reached")):
+        # No in-process relay socket is permitted on a failed guard: if
+        # _run_relay_websocket ever reaches routes.transport_ws the sentinel
+        # raises and fails the test (previously: fail if the proxy opened an
+        # aiohttp session toward :8767).
+        with patch.object(
+            relay_routes,
+            "transport_ws",
+            new=AsyncMock(side_effect=AssertionError("Relay reached")),
+        ):
             with self.assertRaises(WebSocketDisconnect) as denied:
                 with self.client.websocket_connect(path, **kwargs):
                     pass
         self.assertEqual(denied.exception.code, 1008)
 
     def test_real_ticket_pairing_reconnect_subprotocol_and_replay(self) -> None:
-        self.assertTrue(self.relay.server.pairing.register_code("ABC123"))
+        self.assertTrue(get_core().pairing.register_code("ABC123"))
         ticket = self._ticket()
         with self.client.websocket_connect(f"{self.path}?ticket={ticket}") as socket:
             socket.send_json(transport_tests.TransportWebSocketIntegrationTests._auth_payload(pairing_code="ABC123"))
@@ -102,12 +124,15 @@ class UpstreamWebSocketGuardTests(unittest.TestCase):
             self.assertEqual(socket.receive_json()["type"], "auth.fail")
         with TestClient(
             self.host.app, headers={"host": "127.0.0.1"}, client=("203.0.113.8", 12345),
-        ) as remote_client, patch.object(
-            plugin_api.aiohttp, "ClientSession", side_effect=AssertionError("Relay reached"),
-        ):
-            with self.assertRaises(WebSocketDisconnect) as denied:
-                with remote_client.websocket_connect(path):
-                    pass
+        ) as remote_client:
+            with patch.object(
+                relay_routes,
+                "transport_ws",
+                new=AsyncMock(side_effect=AssertionError("Relay reached")),
+            ):
+                with self.assertRaises(WebSocketDisconnect) as denied:
+                    with remote_client.websocket_connect(path):
+                        pass
             self.assertEqual(denied.exception.code, 1008)
 
     def test_real_policy_and_plugin_gate_reject_before_ticket_consumption(self) -> None:

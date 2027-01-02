@@ -89,8 +89,8 @@ Five STT providers are supported:
 - Microphone permission (requested the first time you tap the mic).
 - For Vanilla Hermes voice: a saved dashboard URL and dashboard sign-in when the
   dashboard requires auth.
-- For Relay voice extras or Realtime Agent: a reachable relay at `:8767` with
-  the voice routes available.
+- For Relay voice extras or Realtime Agent: the relay reachable through the
+  Dashboard origin's plugin ingress, with the voice routes available.
 
 Relay voice mode can authenticate two ways: a paired Relay session token with
 `voice:config`, `voice:stt`, and `voice:tts` grants, or the same saved Hermes API

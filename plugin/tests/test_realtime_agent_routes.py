@@ -207,7 +207,15 @@ class RealtimeAgentBrokerHelperTests(unittest.TestCase):
                 )
             config = RelayConfig(realtime_voice_xai_oauth_path=auth_path)
 
-            self.assertIsNone(realtime_voice._read_relay_xai_oauth_token(config))
+            # Hermetic: the fallback path is $HERMES_HOME/auth.json — point
+            # HERMES_HOME at the temp dir so this host's real credentials
+            # can never satisfy the probe.
+            with patch.dict(
+                os.environ, {"HERMES_HOME": tmpdir}, clear=False
+            ):
+                self.assertIsNone(
+                    realtime_voice._read_relay_xai_oauth_token(config)
+                )
 
     def test_relay_xai_oauth_accepts_fresh_hermes_provider_token(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

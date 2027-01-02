@@ -34,7 +34,15 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Callable
 
 from .android_navigate_prompt import ParsedAction, build_prompt, parse_response
-from .android_tool import _bridge_request, _timeout
+from .android_tool import (
+    DeviceRefused,
+    _bridge_request,
+    _check_requirements as _shared_check_requirements,
+    _timeout,
+    device_route_for_call,
+    open_device_scope,
+    scope_bridge_request,
+)
 from .android_screenshot_media import resolve_screenshot
 
 logger = logging.getLogger("hermes_relay.tools.android_navigate")
@@ -43,25 +51,30 @@ logger = logging.getLogger("hermes_relay.tools.android_navigate")
 
 
 def _check_requirements() -> bool:
-    try:
-        r = _bridge_request("GET", "/ping", timeout=2)
-        if r.status_code == 200:
-            data = r.json()
-            return data.get("phone_connected", False) or data.get(
-                "accessibilityService", False
-            )
-        return False
-    except Exception:
-        return False
+    """Declaration-aware gate shared with ``android_tool`` (in-process core
+    first — a ``/transport/ws`` device declaration counts, then the loopback
+    ``/bridge/status`` / ``/ping`` fallbacks). Route-first navigation must not
+    be hidden by a legacy-only ``/ping`` probe."""
+    return _shared_check_requirements()
 
 
 def _get(path: str) -> dict:
+    # Route-first: inside a device scope the fetch itself is a device.exec
+    # pinned to the declaring connection (android_tool's dispatch seam).
+    scope_data = scope_bridge_request("GET", path, timeout=_timeout())
+    if scope_data is not None:
+        return scope_data
     r = _bridge_request("GET", path, timeout=_timeout())
     r.raise_for_status()
     return r.json()
 
 
 def _post(path: str, payload: dict) -> dict:
+    scope_data = scope_bridge_request(
+        "POST", path, body=payload, timeout=_timeout()
+    )
+    if scope_data is not None:
+        return scope_data
     r = _bridge_request(
         "POST",
         path,
@@ -264,6 +277,40 @@ def _execute_action(action: str, params: dict[str, Any]) -> dict[str, Any]:
 # ── Main entry point ──────────────────────────────────────────────────────────
 
 
+def _navigate_dispatch(args: dict, context: dict) -> str:
+    """Route-first dispatch for ``android_navigate`` (android_tool's seam).
+
+    One authorize/release scope covers the WHOLE iteration loop — the consent
+    card is shown once per invocation, not once per screenshot/action — and
+    every bridge call inside it (screenshots, tree reads, actions) travels as
+    ``device.exec`` to the declaring connection. With no declared route the
+    loop runs on the legacy direct path; once a route is chosen there is no
+    legacy fallback on refusal or channel failure.
+    """
+    call_args = dict(args or {})
+    device = call_args.pop("device", None)
+    route, refusal = device_route_for_call(device, context, tool="android_navigate")
+    if refusal is not None:
+        return json.dumps(
+            {"status": "error", "reason": "device_unavailable", "detail": refusal, "trace": []}
+        )
+    if route is None:
+        return android_navigate(**call_args)
+    try:
+        with open_device_scope(route, "android_navigate", call_args):
+            return android_navigate(**call_args)
+    except DeviceRefused as refused:
+        return json.dumps(
+            {
+                "status": "error",
+                "reason": "device_declined",
+                "detail": refused.message,
+                "iterations": 0,
+                "trace": [],
+            }
+        )
+
+
 def android_navigate(intent: str, max_iterations: int = DEFAULT_MAX_ITERATIONS) -> str:
     """Close-the-loop vision navigation.
 
@@ -449,6 +496,18 @@ _SCHEMAS = {
                     "minimum": 1,
                     "maximum": ABSOLUTE_MAX_ITERATIONS,
                 },
+                "device": {
+                    "type": "string",
+                    "description": (
+                        "Device target for this call. Omit for route-first "
+                        "dispatch (the session's declared device when one is "
+                        "connected, else the relay's direct path); \"agent\" "
+                        "forces the direct path; \"user\" requires the "
+                        "declared device. For multi-device relays a "
+                        "device_id or alias (phone, pixel, fold, …) selects "
+                        "a specific bridge device."
+                    ),
+                },
             },
             "required": ["intent"],
         },
@@ -456,7 +515,7 @@ _SCHEMAS = {
 }
 
 _HANDLERS = {
-    "android_navigate": lambda args, **kw: android_navigate(**args),
+    "android_navigate": lambda args, **kw: _navigate_dispatch(args, kw),
 }
 
 

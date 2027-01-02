@@ -26,10 +26,11 @@ For a compact shareable reference covering connection paths, transport boundarie
 | Bridge | WS/WSS | Selected Dashboard origin · same-origin Relay ingress | Device control via AccessibilityService + MediaProjection (Phase 3) |
 | Notifications | WS/WSS | Selected Dashboard origin · same-origin Relay ingress | `NotificationListenerService` forwards posted notifications over a bounded channel |
 
-The Relay process still owns one internal listener on `:8767`, but normal LAN,
-Tailscale, and public clients reach it through the Dashboard plugin path on the
-Dashboard origin. Direct external `:8767` is retained only for explicit legacy
-compatibility. The older standalone `android_relay.py` service on port 8766 is retired.
+The Relay has no listener of its own: it runs in-process inside the webapp
+host and every client — LAN, Tailscale, or public — reaches it through the
+Dashboard plugin path on the Dashboard origin. The legacy direct `:8767`
+publication is retired and only its cleanup path remains. The older standalone
+`android_relay.py` service on port 8766 is retired.
 For recommended Tailscale, the selected origin uses the helper-reported
 dedicated HTTPS listener (`:10443` by default) and proxies the local Dashboard
 target on `:9119`. The dedicated port avoids colliding with an existing
@@ -101,5 +102,5 @@ Chat uses vanilla upstream Hermes either way (Gateway for standard connections, 
 | Protocol | WS (`/api/ws`) for Gateway · HTTP/SSE for Direct API | WSS |
 | Connection | Persistent Gateway socket · per-request on Direct API | Persistent |
 | Auth | Dashboard ws-ticket (Gateway) · API bearer token (Direct API) | Pairing code + session token. Voice endpoints may also accept the API bearer token. |
-| Server | Hermes Dashboard origin · Hermes API `:8642` | Dashboard origin → local `:9119` → internal Relay `:8767` |
+| Server | Hermes Dashboard origin · Hermes API `:8642` | Dashboard origin → `/api/plugins/hermes-relay` (relay handled in-process) |
 | Live reasoning | Yes on Gateway · post-hoc only on Direct API | — |

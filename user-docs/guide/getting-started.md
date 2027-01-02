@@ -319,12 +319,21 @@ On the Hermes host:
 ```bash
 hermes plugins install Codename-11/hermes-relay/plugin --enable
 hermes relay doctor
-hermes relay start --no-ssl
 ```
 
 `hermes pair` and `hermes relay` are supplied by the plugin through upstream
-Hermes' plugin CLI support; they are not Hermes core commands. Use `--no-ssl`
-only on a trusted LAN or VPN.
+Hermes' plugin CLI support; they are not Hermes core commands. The relay runs
+in-process under the Dashboard's `/api/plugins/hermes-relay`, so there is no
+standalone server to start — `hermes relay start` is retired and only prints
+*in-process, served by the webapp*. Start or restart the Dashboard/Gateway
+instead, then confirm the relay is up:
+
+```bash
+curl -fsS http://127.0.0.1:9119/api/plugins/hermes-relay/transport/health
+```
+
+Add `-H "X-Hermes-Session-Token: $HERMES_DASHBOARD_SESSION_TOKEN"` on hosts
+that provision it — a `401` means the header is needed.
 
 ### Recommended: pair from the Hermes Web Dashboard
 

@@ -3,8 +3,10 @@
 The Relay server is an optional additive surface. It does not carry normal
 Hermes chat and is never required for the Vanilla Hermes path.
 
-**Base URL:** `ws(s)://<server>:8767` for the multiplexed connection, with the
-matching `http(s)://` origin for HTTP routes.
+**Base URL:** the Dashboard origin's `/api/plugins/hermes-relay/transport` for
+the multiplexed connection (LAN commonly `ws://<host>:9119/...`, remote
+`wss://…`), with the same origin for HTTP routes. The relay runs in-process
+under that prefix — there is no standalone `:8767` server.
 
 ## Authentication classes
 
@@ -118,7 +120,7 @@ optional `queued_delivery: true` marker and the batch ends with
 
 ## Profiles and Relay-owned files
 
-Routes on port `8767` under `/api/profiles/{name}/*` are Relay power surfaces,
+Routes under `/api/plugins/hermes-relay/api/profiles/{name}/*` are Relay power surfaces,
 not the upstream Dashboard profile API:
 
 | Method | Route | Purpose |

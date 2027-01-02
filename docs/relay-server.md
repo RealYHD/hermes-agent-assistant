@@ -1,18 +1,18 @@
 # Relay Server
 
-The relay server is a lightweight Python service that bridges the Hermes-Relay Android app to server-side features requiring persistent bidirectional communication.
+The relay is an **in-process component of the Hermes webapp host**: the webapp mounts `plugin/relay/routes.py`'s Starlette router at `/api/plugins/hermes-relay` and calls `RelayCore` directly. There is no standalone `:8767` server, no separate port, no HTTP proxy hop, and no `hermes-relay.service` unit — `hermes relay start` is retired and prints *in-process, served by the webapp*. The relay bridges the Hermes-Relay Android app to server-side features requiring persistent bidirectional communication.
 
 ## When You Need It
 
 | Feature | Requires Relay Server? | Auth / protocol |
 |---------|------------------------|-----------------|
 | **Chat** | No | Hermes API key over HTTP/SSE direct to Hermes API Server (`:8642`) |
-| **Voice** | Yes for `/voice/*` routes; relay pairing optional when an API key is present | Hermes API bearer or relay session over relay HTTP/WSS (`:8767`) |
-| **Voice output broker** | Yes; default conversational voice renderer, disable with `RELAY_VOICE_OUTPUT_ENABLED=0` | Relay session or Hermes API bearer with `voice:tts` over relay HTTP/WSS (`:8767`) |
-| **Realtime voice-agent lab** | Yes; provider-agent test path, disable with `RELAY_REALTIME_VOICE_ENABLED=0` | Relay session or Hermes API bearer with `voice:realtime` over relay HTTP/WSS (`:8767`) |
-| **Realtime Agent voice engine** | Yes; experimental Hermes-brokered provider voice engine using `/voice/realtime-agent/*` | Relay session or Hermes API bearer with `voice:realtime` over relay HTTP/WSS (`:8767`) |
-| **Terminal** | Yes | Relay session over WSS (`:8767`) |
-| **Bridge** | Yes | Relay session over WSS/HTTP (`:8767`) |
+| **Voice** | Yes for `/voice/*` routes; relay pairing optional when an API key is present | Hermes API bearer or relay session over relay HTTP/WSS on the plugin ingress (`/api/plugins/hermes-relay`) |
+| **Voice output broker** | Yes; default conversational voice renderer, disable with `RELAY_VOICE_OUTPUT_ENABLED=0` | Relay session or Hermes API bearer with `voice:tts` over relay HTTP/WSS on the plugin ingress (`/api/plugins/hermes-relay`) |
+| **Realtime voice-agent lab** | Yes; provider-agent test path, disable with `RELAY_REALTIME_VOICE_ENABLED=0` | Relay session or Hermes API bearer with `voice:realtime` over relay HTTP/WSS on the plugin ingress (`/api/plugins/hermes-relay`) |
+| **Realtime Agent voice engine** | Yes; experimental Hermes-brokered provider voice engine using `/voice/realtime-agent/*` | Relay session or Hermes API bearer with `voice:realtime` over relay HTTP/WSS on the plugin ingress (`/api/plugins/hermes-relay`) |
+| **Terminal** | Yes | Relay session over WSS on the plugin ingress (`/api/plugins/hermes-relay`) |
+| **Bridge** | Yes | Relay session over WSS/HTTP on the plugin ingress (`/api/plugins/hermes-relay`) |
 
 If you only use chat, you do **not** need the relay server. The app rides the standard upstream Hermes surfaces — the dashboard `/api/ws` gateway (live thinking) preferred, the API server's SSE routes as fallback — for chat, sessions, profiles, and skills. Voice endpoints live on the relay but can authenticate with the same Hermes API server key used for chat; remote-control features such as terminal, bridge, TUI, media/session management, and Android control still require relay pairing.
 
@@ -23,11 +23,11 @@ When using the dashboard's pair/repair flow, the QR still needs both credential 
 ```
 Phone (HTTP/SSE) --> Hermes API Server (:8642)   [chat/default profile]
 Phone (HTTP/SSE) --> Profile API Server (:8643+) [chat/selected Hermes profile, when advertised]
-Phone (HTTP/WSS) --> Relay Server (:8767)         [voice routes, realtime voice, realtime-agent broker]
-Phone (WSS/HTTP) --> Relay Server (:8767)         [terminal, bridge, media, sessions]
+Phone (HTTP/WSS) --> Relay (in-process under Dashboard :9119 /api/plugins/hermes-relay) [voice routes, realtime voice, realtime-agent broker]
+Phone (WSS/HTTP) --> Relay (same plugin ingress) [terminal, bridge, media, sessions]
 ```
 
-The relay runs alongside hermes-agent on the same machine. It reads `~/.hermes/config.yaml` and `~/.hermes/profiles/*/` for profile discovery metadata. Chat itself remains direct phone-to-Hermes-API traffic; the relay only advertises which base/profile API URL the phone should use.
+The relay runs in-process inside the Hermes webapp host on the same machine. It reads `~/.hermes/config.yaml` and `~/.hermes/profiles/*/` for profile discovery metadata. Chat itself remains direct phone-to-Hermes-API traffic; the relay only advertises which base/profile API URL the phone should use.
 
 Profile badge images can also live beside that metadata. Put `avatar.png`,
 `avatar.jpg`, `profile.png`, or `profile.jpg` directly in a profile directory
@@ -57,37 +57,39 @@ If a profile does not advertise a running API server, Android can still select i
 
 ### Installed via `install.sh` (recommended)
 
-The canonical installer — `install.sh` — drops a systemd **user** unit at `~/.config/systemd/user/hermes-relay.service` and enables it automatically on any host with a systemd user session (Linux desktops, most servers). After install, the relay is running and will auto-restart on failure and resume on login:
+The canonical installer — `install.sh` — sets up the editable package, shell shims, skills dir, and plugin symlink, then **cleans up the retired standalone lane**: any legacy `~/.config/systemd/user/hermes-relay.service` unit is stopped, disabled and removed, and any legacy `tailscale serve --https=8767` publication is revoked. Nothing creates either of them anymore.
+
+### Starting the relay
+
+Start the webapp — `hermes dashboard` or your usual gateway service. The relay comes up with it. `hermes relay start` is retired: it prints *in-process, served by the webapp*.
+
+Health check:
 
 ```bash
-systemctl --user status hermes-relay
-systemctl --user restart hermes-relay
-journalctl --user -u hermes-relay -f
+curl -fsS http://127.0.0.1:9119/api/plugins/hermes-relay/transport/health
+
+# On hosts that provision a session token, add:
+#   -H "X-Hermes-Session-Token: $HERMES_DASHBOARD_SESSION_TOKEN"
+# A 401 means the header is needed.
 ```
 
-To keep the relay running after you log out of SSH:
+Logs ride the webapp process:
+
+```bash
+journalctl --user -u hermes-dashboard -f
+```
+
+To keep the webapp running after you log out of SSH:
 
 ```bash
 loginctl enable-linger $USER
 ```
 
-Want to skip the systemd step? `HERMES_RELAY_NO_SYSTEMD=1 ./install.sh` (or equivalent for the one-liner) leaves the unit off disk and you manage the process yourself.
-
-### Running manually (dev / non-systemd hosts)
-
-```bash
-# Canonical entry point
-python -m plugin.relay --no-ssl
-
-# Legacy entrypoint — thin compat shim, still works
-python -m relay_server --no-ssl
-```
-
-The canonical implementation lives at `plugin/relay/`. The top-level `relay_server/` package is a thin shim that delegates to `plugin.relay.server.main()` so existing docs, scripts, and systemd units keep working.
+Relay code lives under `plugin/relay/`: `routes.py` is the mounted router, `core.py` the `RelayCore` singleton, and `server.py` the proven route handlers reused in-process.
 
 ### `.env` auto-loading
 
-Both entry points call `plugin/relay/_env_bootstrap.py::load_hermes_env()` **before** any import that reads `os.environ`, so API keys from `~/.hermes/.env` (`VOICE_TOOLS_OPENAI_KEY`, `ELEVENLABS_API_KEY`, `ANTHROPIC_API_KEY`, etc.) are loaded regardless of how the process was started. This mirrors how `hermes_cli/main.py` bootstraps env for the gateway — it's why neither the gateway unit nor `hermes-relay.service` carries an `EnvironmentFile=` directive. Any future `systemctl --user restart hermes-relay` (or `pkill` + manual relaunch) picks up fresh values from `.env` without needing the shell to `source` anything first.
+The relay's env bootstrap (`plugin/relay/_env_bootstrap.py::load_hermes_env()`) runs **before** any import that reads `os.environ`, so API keys from `~/.hermes/.env` (`VOICE_TOOLS_OPENAI_KEY`, `ELEVENLABS_API_KEY`, `ANTHROPIC_API_KEY`, etc.) are loaded regardless of how the host process was started. This mirrors how `hermes_cli/main.py` bootstraps env for the gateway — it's why the webapp unit carries no `EnvironmentFile=` directive (there is no relay unit anymore). Restarting the webapp picks up fresh values from `.env` without needing the shell to `source` anything first.
 
 Precedence (via `hermes_cli.env_loader.load_hermes_dotenv` when importable, falling back to `python-dotenv`):
 
@@ -98,65 +100,44 @@ If neither helper is installed (stripped-down containers), the bootstrap no-ops 
 
 ### Docker
 
+The standalone Docker lane is retired: the relay has no independent process to containerize. Run the Hermes webapp as you normally would — the relay comes up in-process with it, and its `.env` bootstrap still reads `~/.hermes/.env` at its canonical path.
+
+### Systemd
+
+There is no `hermes-relay.service` unit to install — the relay is served in-process by the webapp host. Manage the webapp's own unit instead:
+
 ```bash
-docker build -t hermes-relay relay_server/
-docker run -d --name hermes-relay --network host \
-  -v ~/.hermes:/home/relay/.hermes:ro \
-  hermes-relay
+systemctl --user status hermes-dashboard
+journalctl --user -u hermes-dashboard -f
 ```
 
-The container mounts `~/.hermes` read-only so the in-process `.env` bootstrap can find `.env` at its canonical path inside the container.
-
-### Systemd (manual install, non-`install.sh` hosts)
-
-The `install.sh` step [6/6] handles this automatically, but if you're installing from a non-standard layout or want to skip the installer, the unit template is at `relay_server/hermes-relay.service`:
+If an older install left a `hermes-relay.service` unit behind, remove it (this is exactly what `install.sh` does on re-run):
 
 ```bash
-mkdir -p ~/.config/systemd/user
-cp relay_server/hermes-relay.service ~/.config/systemd/user/
+systemctl --user disable --now hermes-relay.service
+rm -f ~/.config/systemd/user/hermes-relay.service
 systemctl --user daemon-reload
-systemctl --user enable --now hermes-relay.service
-loginctl enable-linger $USER   # survive logout (optional)
-```
-
-The template uses systemd's `%h` specifier for the user's home, so it's user-agnostic — no hand-editing required when the paths match the default install (`~/.hermes/hermes-relay`, `~/.hermes/hermes-agent/venv`). Edit only if your hermes-agent venv lives somewhere non-standard.
-
-Check status:
-
-```bash
-systemctl --user status hermes-relay
-journalctl --user -u hermes-relay -f
 ```
 
 ## CLI Options
 
-```
-python -m relay_server [OPTIONS]
-
-  --port PORT        Listen port (default: 8767)
-  --no-ssl           Disable TLS requirement (dev/localhost only)
-  --log-level LEVEL  DEBUG, INFO, WARNING, ERROR (default: INFO)
-  --config PATH      Path to hermes config.yaml
-  --secure-link / --no-secure-link
-                     Enable or disable Hermes Secure Link (opt-in)
-  --secure-link-host HOST
-                     Secure Link bind and advertised host
-  --secure-link-port PORT
-                     Secure Link port (default: 9443)
-  --allow-insecure-api-key
-                     Allow API-key voice auth over plain LAN HTTP at startup
-```
+There is no standalone relay CLI anymore. `python -m relay_server` and
+`python -m plugin.relay` belonged to the retired `:8767` listener, and
+`hermes relay start` only prints *in-process, served by the webapp*. Runtime
+settings come from the environment variables below; TLS and the advertised
+origin belong to the webapp ingress (Tailscale `:10443`, a reverse proxy, or
+plain LAN `:9119`).
 
 ## Environment Variables
 
-All settings can be configured via environment variables. These override CLI defaults.
+All settings can be configured via environment variables.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `RELAY_HOST` | `0.0.0.0` | Bind address |
-| `RELAY_PORT` | `8767` | Listen port |
-| `RELAY_SSL_CERT` | — | TLS certificate path |
-| `RELAY_SSL_KEY` | — | TLS private key path |
+| `RELAY_HOST` | `0.0.0.0` | **Legacy** — bind address of the retired standalone listener; unused in-process |
+| `RELAY_PORT` | `8767` | **Legacy** — listen port of the retired standalone listener; the relay has no port of its own |
+| `RELAY_SSL_CERT` | — | **Legacy** — TLS certificate path of the retired standalone listener; TLS is now owned by the ingress |
+| `RELAY_SSL_KEY` | — | **Legacy** — TLS private-key path of the retired standalone listener |
 | `RELAY_WEBAPI_URL` | `http://localhost:8642` | Hermes API Server base URL |
 | `RELAY_HERMES_CONFIG` | `~/.hermes/config.yaml` | Hermes config path (for profile loading) |
 | `RELAY_LOG_LEVEL` | `INFO` | Python logging level |
@@ -197,16 +178,7 @@ All settings can be configured via environment variables. These override CLI def
 
 ## TLS / Production
 
-For local development, `--no-ssl` is fine. For production (phone connecting over the internet):
-
-```bash
-# With Let's Encrypt
-export RELAY_SSL_CERT=/etc/letsencrypt/live/yourdomain/fullchain.pem
-export RELAY_SSL_KEY=/etc/letsencrypt/live/yourdomain/privkey.pem
-python -m relay_server
-```
-
-Or use a reverse proxy (nginx/Caddy) to terminate TLS in front of the relay. Full decision matrix (Tailscale / Caddy / Cloudflare Tunnel / WireGuard / plaintext-over-VPN) with setup recipes lives in [`docs/remote-access.md`](remote-access.md).
+TLS is owned by the Dashboard ingress, because the relay has no listener of its own. A plain LAN Dashboard (`ws://…:9119`) gives plaintext legs; the recommended remote path is Tailscale's dedicated HTTPS `:10443` in front of local `:9119`, or terminate TLS with a reverse proxy (nginx/Caddy) in front of the Dashboard. Full decision matrix (Tailscale / Caddy / Cloudflare Tunnel / WireGuard / plaintext-over-VPN) with setup recipes lives in [`docs/remote-access.md`](remote-access.md).
 
 ### Hermes Secure Link
 
@@ -273,13 +245,13 @@ arguments and private credential file above.
 
 ## Tailscale helper
 
-`hermes-relay-tailscale` is a thin CLI wrapper (installed at `~/.local/bin/` by `install.sh`) that fronts both loopback services with `tailscale serve`: relay `127.0.0.1:8767` and Hermes API `127.0.0.1:8642`. Both are needed for a full remote app session because chat/API-key voice need the API route, while terminal, bridge, TUI, media/session management, and relay-token fallback need the relay route. Subcommands: `hermes-relay-tailscale enable [--port N] [--api-port N] [--relay-only] [--no-https]` / `disable [--port N] [--api-port N] [--relay-only]` / `status`; each takes `--json` for scripting. All commands are safe to call when Tailscale is not installed — they return a structured failure instead of raising. The helper auto-retires once upstream PR [#9295](https://github.com/NousResearch/hermes-agent/pull/9295) merges (`canonical_upstream_present()` detects `hermes gateway run --tailscale`). See [`docs/remote-access.md`](remote-access.md) for the operator-facing flow and ADR 25 for the rationale.
+`hermes-relay-tailscale` is a thin CLI wrapper (installed at `~/.local/bin/` by `install.sh`) that publishes dedicated tailnet HTTPS `:10443` for the local Dashboard `:9119` — the same-origin `/api/plugins/hermes-relay` ingress rides that origin — plus an optional tailnet `:8642` for the Hermes API server, so chat/API-key voice and terminal, bridge, TUI, media/session management all work off-LAN. The legacy direct `tailscale serve --https=8767` publication is retired: `install.sh` revokes it and `hermes-relay-tailscale disable --port 8767` removes any that survive. Subcommands: `hermes-relay-tailscale enable [--dashboard-listener-port N] [--dashboard-target-port N] [--api-port N] [--no-api]` / `disable [...]` / `status`; each takes `--json` for scripting. All commands are safe to call when Tailscale is not installed — they return a structured failure instead of raising. The helper auto-retires once upstream PR [#9295](https://github.com/NousResearch/hermes-agent/pull/9295) merges (`canonical_upstream_present()` detects `hermes gateway run --tailscale`). See [`docs/remote-access.md`](remote-access.md) for the operator-facing flow and ADR 25 for the rationale.
 
 ## Authentication
 
 The relay uses a QR-driven two-step auth flow:
 
-1. **Pairing** — the pair command runs on the Hermes host (`hermes pair`, `/hermes-relay-pair`, or the compatibility `hermes-pair` shell shim), mints a fresh 6-char code (`A-Z / 0-9`), pre-registers it with the relay via the loopback-only `POST /pairing/register` endpoint, and embeds the relay URL + code in the scanned QR payload. The payload can also carry `dashboard_url` for custom Manage/dashboard routes. The same payload is printed as a paste-friendly `hermes-relay://pair?payload=...` invite URL for desktop GUI/CLI setup. The phone sends the code in its first `system/auth` envelope; the relay consumes it and issues a session token. Codes are one-shot and expire 10 minutes after registration. Android clears a failed scanned code after `auth.fail` so a stale QR cannot keep reconnecting into the rate limiter.
+1. **Pairing** — the pair command runs on the Hermes host (`hermes pair`, `/hermes-relay-pair`, or the compatibility `hermes-pair` shell shim), mints a fresh 6-char code (`A-Z / 0-9`), pre-registers it with the relay via the loopback-only `POST /api/plugins/hermes-relay/pairing/register` endpoint, and embeds the relay URL + code in the scanned QR payload. The payload can also carry `dashboard_url` for custom Manage/dashboard routes. The same payload is printed as a paste-friendly `hermes-relay://pair?payload=...` invite URL for desktop GUI/CLI setup. The phone sends the code in its first `system/auth` envelope; the relay consumes it and issues a session token. Codes are one-shot and expire 10 minutes after registration. Android clears a failed scanned code after `auth.fail` so a stale QR cannot keep reconnecting into the rate limiter.
 2. **Session token** — Stored in Android's EncryptedSharedPreferences. Used for subsequent relay connections and Relay-protected HTTP routes. Expires after 30 days by default and carries per-channel grants, including `voice:config`, `voice:stt`, `voice:tts`, and `voice:realtime`.
 
 Voice endpoints also accept the existing Hermes API bearer token used by API-server clients such as the Obsidian Hermes Client. That API bearer path is limited to `/voice/config`, `/voice/transcribe`, `/voice/synthesize`, `/voice/output/*`, `/voice/realtime/*`, and `/voice/realtime-agent/*`; it is not accepted for sessions, media, clipboard, terminal, TUI, bridge, profile writes, or Android control routes. Android derives the conventional Relay URL from the configured API URL (`http(s)://host:8642` to `ws(s)://host:8767`) and probes the voice routes, with a manual Relay URL override for custom routing. For non-loopback callers, Hermes API bearer auth requires HTTPS by default, either direct TLS or trusted `X-Forwarded-Proto: https` from an explicitly trusted proxy.
@@ -481,7 +453,7 @@ fail-soft cases never block model selection or chat.
 
 ### Dashboard plugin proxy routes
 
-The hermes-agent dashboard plugin at `plugin/dashboard/` exposes a FastAPI router mounted at `/api/plugins/hermes-relay/*` on the gateway's web server. Each route is a loopback-only pass-through to the corresponding relay HTTP route above, so the relay remains the source of truth. Implementation lives in `plugin/dashboard/plugin_api.py`.
+The hermes-agent dashboard plugin at `plugin/dashboard/` mounts its router at `/api/plugins/hermes-relay/*` on the gateway's web server, and that router in turn mounts the relay's own Starlette router (`plugin/relay/routes.create_router()`) — so every relay route above is served in the same process, calling `RelayCore` directly. There is no `httpx` hop and no peer/proto header forwarding: the connection's scope *is* the outer request. Implementation lives in `plugin/dashboard/plugin_api.py`.
 
 | Dashboard route | Forwards to relay | Purpose |
 |-----------------|-------------------|---------|
@@ -493,15 +465,19 @@ The hermes-agent dashboard plugin at `plugin/dashboard/` exposes a FastAPI route
 | `GET /api/plugins/hermes-relay/media` | `GET /media/inspect?include_expired=<bool>` | Active `MediaRegistry` tokens for the Media Inspector tab |
 | `GET /api/plugins/hermes-relay/push` | — (static stub) | Push console placeholder until FCM is wired |
 
-Errors: relay connect-error / timeout / 5xx → `502 Bad Gateway` with a human-readable `detail` pointing at `127.0.0.1:{RELAY_PORT}`. Relay 4xx passes through verbatim.
+Management routes above keep their historical pass-through shape and error transparency: relay 5xx → `502 Bad Gateway` with a human-readable `detail`, relay 4xx passes through verbatim. With no hop left to fail, connect errors are now plugin-disabled or handler-level failures rather than a refused loopback connection.
 
 ## Health Check
 
 ```bash
-curl http://127.0.0.1:8767/health
+curl -fsS http://127.0.0.1:9119/api/plugins/hermes-relay/transport/health
+
+# On hosts that provision a session token, add:
+#   -H "X-Hermes-Session-Token: $HERMES_DASHBOARD_SESSION_TOKEN"
+# A 401 means the header is needed.
 ```
 
-Returns JSON with server status and version.
+Returns JSON with server status and version. The same handler is also reachable as `/api/plugins/hermes-relay/health`. Logs: `journalctl --user -u hermes-dashboard -f`.
 
 ## Channel Protocol
 
@@ -538,7 +514,7 @@ All messages use typed envelopes over a single WebSocket connection at `/ws`:
 
 ## Relationship to Hermes Agent
 
-The relay server is **separate from hermes-agent**. The hermes-agent plugin system (`register_tool`, `register_hook`) cannot add HTTP/WebSocket endpoints to the gateway — it only registers agent tools and lifecycle hooks. The relay fills this gap by providing a dedicated WSS server for features that need persistent bidirectional communication.
+The relay now runs **inside the hermes-agent webapp host**: the plugin registers its router with the gateway's web server at `/api/plugins/hermes-relay`, so features that need persistent bidirectional communication get HTTP/WebSocket endpoints without a separate process. (Historically the plugin system could only register agent tools and lifecycle hooks, which is why a standalone `:8767` server existed; that lane is retired.)
 
 The relay reads the Hermes config/profile directories for agent metadata but does not modify them. Chat requests stay direct to the selected Hermes API server. Relay-owned routes handle voice, terminal, bridge, media, sessions, and profile inspection.
 
@@ -548,7 +524,9 @@ Canonical implementation (`plugin/relay/`):
 
 | File | Purpose |
 |------|---------|
-| `plugin/relay/__main__.py` | Entry point (`python -m plugin.relay`) — calls `load_hermes_env()` before importing the server module |
+| `plugin/relay/routes.py` | The in-process Starlette router mounted at `/api/plugins/hermes-relay` — the relay's public surface |
+| `plugin/relay/core.py` | `RelayCore` singleton — session/auth/channel state owned by the webapp host |
+| `plugin/relay/__main__.py` | Legacy standalone entry point (`python -m plugin.relay`) — retired along with the `:8767` listener |
 | `plugin/relay/_env_bootstrap.py` | `load_hermes_env()` — prefers `hermes_cli.env_loader.load_hermes_dotenv`, falls back to `python-dotenv`, silent no-op in stripped containers |
 | `plugin/relay/server.py` | Main WSS server, HTTP route registration, auth flow, `/pairing/register` handler |
 | `plugin/relay/config.py` | `RelayConfig`, `PAIRING_ALPHABET` (full `A-Z / 0-9`), env var loading |
@@ -557,12 +535,14 @@ Canonical implementation (`plugin/relay/`):
 | `plugin/relay/channels/terminal.py` | Terminal handler (PTY-backed, Phase 2) |
 | `plugin/relay/channels/bridge.py` | Bridge WebSocket channel handler and command correlation |
 
-Deployment assets (`relay_server/`, thin shim + ops files):
+Retired deployment assets (`relay_server/`, kept only for historical reference):
 
 | File | Purpose |
 |------|---------|
-| `relay_server/__main__.py` | Legacy entrypoint — calls `load_hermes_env()` then delegates to `plugin.relay.server.main()` |
-| `relay_server/Dockerfile` | Container image |
-| `relay_server/hermes-relay.service` | Systemd **user** unit template — uses `%h` for home expansion so it's user-agnostic, no `EnvironmentFile=` (Python bootstrap handles env) |
-| `relay_server/SKILL.md` | Hermes skill reference for self-setup |
-| `relay_server/requirements.txt` | Python dependencies |
+| `relay_server/__main__.py` | Legacy standalone entrypoint — no longer part of any supported run path |
+| `relay_server/requirements.txt` | Python dependencies for the legacy entrypoint |
+
+Removed from the tree with the standalone lane: the container image
+(`relay_server/Dockerfile`), the systemd **user** unit template
+(`relay_server/hermes-relay.service`), and the old self-setup skill file —
+`install.sh` also removes any installed copy of the unit.

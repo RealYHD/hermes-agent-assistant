@@ -90,7 +90,7 @@ one can independently be TLS, overlay-encrypted, or plain:
 | **Chat (gateway)** | Live chat, thinking/reasoning | dashboard `:9119` |
 | **API / sessions** | Chat fallback, session history | API `:8642` |
 | **Dashboard (Manage + voice)** | Settings, model config, vanilla voice | dashboard `:9119` |
-| **Relay tools** | Terminal, bridge, device control | relay `:8767` |
+| **Relay tools** | Terminal, bridge, device control | Dashboard origin · `/api/plugins/hermes-relay` (in-process) |
 
 Because each surface has its own URL, **a connection can be partly encrypted and partly
 plain at the same time** — for example chat and Manage on `https://`, but relay tools on
@@ -154,8 +154,9 @@ hermes-relay-tailscale enable
 The phone uses the advertised `https://host.ts.net:10443` listener, not local target
 port `:9119`. A manually exposed `http://100.x.y.z:9119` route is still
 WireGuard-encrypted and secure over the tailnet, but it has no application TLS.
-Old `:443` and `:9119` listeners remain migration/explicit routes; direct Relay
-`:8767` remains only for older paired clients until re-pairing.
+Old `:443` and `:9119` listeners remain migration/explicit routes; the legacy
+direct Relay `:8767` publication is retired — `install.sh` revokes it and
+nothing creates it.
 
 ### 2. A public reverse proxy
 

@@ -45,9 +45,16 @@
 
 **Trade-off:** If one channel floods (e.g., terminal output), it could delay others. Mitigated by: terminal output batching (16ms frames), priority queuing (system > chat > terminal > bridge).
 
-### 2. Relay Server as Separate Service (Port 8767)
+### 2. Relay Server as Separate Service (Port 8767) — superseded
 
 **Decision:** New Python relay service, separate from the existing bridge relay (8766) and the Hermes gateway.
+
+**Superseded:** the relay no longer runs as a standalone `:8767` server. It
+now runs in-process inside the webapp host, which mounts
+`plugin/relay/routes.py` at `/api/plugins/hermes-relay` and calls `RelayCore`
+directly — no separate port, no `hermes-relay.service` unit, and no HTTP proxy
+hop. `hermes relay start` is retired: it prints *in-process, served by the
+webapp*. The original rationale below is kept for history.
 
 **Why:** 
 - The existing relay is single-purpose (bridge only). Extending it risks breaking upstream compatibility.
@@ -103,7 +110,7 @@ The app's `probeCapabilities()` returns a per-endpoint snapshot, and `Connection
 **Architecture:**
 ```
 Phone (HTTP/SSE) → Hermes API Server (:8642)   [chat — direct]
-Phone (WSS)      → Relay Server (:8767)          [bridge, terminal]
+Phone (WSS)      → Relay (in-process, Dashboard plugin ingress) [bridge, terminal]
 ```
 
 **Auth:** Optional Bearer token (`API_SERVER_KEY`) stored in EncryptedSharedPreferences on device. Most local Hermes setups don't require a key.
@@ -154,7 +161,7 @@ not require an API endpoint or API bearer when dashboard chat is ready.
 
 **Schema evolution:**
 - Old API-only QRs (`{hermes, host, port, key, tls}`) still parse cleanly — the `relay` field is nullable and `kotlinx.serialization` runs with `ignoreUnknownKeys = true`.
-- When `--no-relay` is passed to the pair command, or the relay isn't running, the QR omits the `relay` block and the command prints an `[info]` pointing at `hermes relay start`.
+- When `--no-relay` is passed to the pair command, or the relay isn't reachable, the QR omits the `relay` block and the command prints an `[info]` pointing at the webapp host (`hermes relay start` is retired — it prints *in-process, served by the webapp*).
 - Top-level `key` is always the Hermes API bearer token for direct chat/session HTTP. The relay pairing code lives only at `relay.code`; putting an empty API key in a dashboard-minted QR will pair voice/relay successfully but leaves direct chat unauthenticated when the gateway requires `API_SERVER_KEY`.
 - Top-level `dashboard_url` is optional. When present, Android stores it for
   Manage and Vanilla Hermes dashboard voice instead of deriving the conventional
@@ -397,8 +404,8 @@ attachments. See [`upstream-surface-matrix.md`](upstream-surface-matrix.md).
 **How it works:**
 
 ```
-Agent tool              Hermes API Server       Relay (:8767)         Phone
-──────────              ─────────────────       ─────────────         ─────
+Agent tool              Hermes API Server       Relay (in-process)     Phone
+──────────              ─────────────────       ────────────────      ─────
 android_screenshot()
   │
   ├─ write bytes to /tmp/...
@@ -788,6 +795,14 @@ Four sub-decisions captured together:
 
 4. **Dashboard backend is a thin proxy; relay is source of truth.** `plugin_api.py` exposes five routes at `/api/plugins/hermes-relay/{overview,sessions,bridge-activity,media,push}` and forwards to the relay over `httpx.AsyncClient` with a 5-second timeout. It does not cache or retry. Relay connect-error / timeout / 5xx translate to `HTTPException(502, detail=…)` carrying the relay address, so the UI can render a "relay unreachable at 127.0.0.1:8767" banner; 4xx passes through verbatim. The `/push` route is a static stub until FCM is wired.
 
+   **In-process amendment:** the `httpx` proxy hop and the `:8767` listener are
+   gone. The relay's own router now mounts under
+   `/api/plugins/hermes-relay/*` in the same process and every endpoint calls
+   `RelayCore` directly, so the dashboard backend and the relay share one
+   process boundary instead of a loopback TCP round-trip. The thin-proxy
+   principle survives as "the dashboard never owns relay state" — routes stay
+   pass-through, stateless, and error-transparent.
+
    **2026-08-21 amendment:** the authenticated `/provider-usage` route is a
    deliberate process-local exception. The Dashboard process owns the live
    Gateway session, so this Relay-plugin route resolves its active credential
@@ -1123,13 +1138,14 @@ supported candidates fail.
   "port": 8642,
   "key": "optional-api-key",
   "tls": true,
-  "relay": { "url": "wss://hermes.tail-scale.ts.net:8767", "code": "ABC123",
+  "relay": { "url": "wss://hermes.tail-scale.ts.net:10443/api/plugins/hermes-relay/transport",
+             "code": "ABC123",
              "ttl_seconds": 2592000, "grants": {...},
              "transport_hint": "wss" },
   "endpoints": [
     { "role": "tailscale", "priority": 0,
       "api":   { "host": "hermes.tail-scale.ts.net", "port": 8642, "tls": true },
-      "relay": { "url": "wss://hermes.tail-scale.ts.net:8767",
+      "relay": { "url": "wss://hermes.tail-scale.ts.net:10443/api/plugins/hermes-relay/transport",
                  "transport_hint": "wss" } },
     { "role": "public",    "priority": 1,
       "api":   { "host": "hermes.example.com", "port": 443, "tls": true },
@@ -1137,7 +1153,7 @@ supported candidates fail.
                  "transport_hint": "wss" } },
     { "role": "lan",       "priority": 2,
       "api":   { "host": "192.168.1.100", "port": 8642, "tls": false },
-      "relay": { "url": "ws://192.168.1.100:8767",
+      "relay": { "url": "ws://192.168.1.100:9119/api/plugins/hermes-relay/transport",
                  "transport_hint": "ws" } }
   ],
   "sig": "base64-hmac-sha256"
@@ -1313,10 +1329,21 @@ session-API endpoints.
   hostname is available, emit a `role: tailscale` endpoint at the next
   available priority after any `role: lan` entries.
 
+**In-process amendment:** the recommended publication is now dedicated tailnet
+HTTPS `:10443` → local Dashboard `:9119`, whose same-origin
+`/api/plugins/hermes-relay` ingress carries the relay alongside Chat, Manage,
+and standard voice. The direct `tailscale serve --https=8767` publication is
+retired: `install.sh` revokes it during its legacy-cleanup step and the
+helper's `hermes-relay-tailscale disable --port 8767` path removes any that
+remain. `enable(port=8767)` / `disable(port=8767)` survive only as that
+cleanup surface; nothing creates a direct `:8767` publication anymore.
+
 **Why this is the right shape:**
-- **Loopback-bound stays loopback-bound.** The relay keeps listening on
-  `127.0.0.1:8767`; Tailscale handles the TLS + external reachability.
-  No change to the relay's security posture.
+- **Loopback-bound stays loopback-bound.** (Superseded — the relay now has no
+  listener of its own and runs in-process; see the amendment above.) As
+  originally written: the relay keeps listening on `127.0.0.1:8767`, Tailscale
+  handles the TLS + external reachability, and there is no change to the
+  relay's security posture.
 - **`tailscale serve` already handles auth** via tailnet ACLs + device
   identity. We don't layer a second auth on top — the relay's existing
   bearer-token session auth covers the application layer.

@@ -6,7 +6,7 @@ Registers the following top-level `hermes` sub-commands:
                 [--dashboard-url URL] [--register-code CODE]
                 [--mode auto|lan|tailscale|public] [--public-url URL]
                 [--prefer ROLE] [--legacy-direct-relay]
-    hermes relay start [--port PORT] [--no-ssl] [--log-level LEVEL]
+    hermes relay start                # retired: in-process, served by the webapp
     hermes relay doctor [--json]
     hermes relay compat [status|install|remove]
     hermes relay insecure-api-key [status|on|off]
@@ -149,60 +149,34 @@ def pair_command(args) -> None:
 def register_relay_cli(subparser) -> None:
     """Attach `hermes relay` sub-parser.
 
-    Currently exposes ``hermes relay start`` (run the WSS server in the
-    foreground). Lifecycle management (``status``/``stop``) is deferred to
-    a later session since the plan calls for libtmux-driven persistence
-    that we haven't built yet.
+    ``hermes relay start`` is retired under Option A: the standalone :8767
+    listener is gone and the relay runs in-process, served by the webapp
+    (mounted at ``/api/plugins/hermes-relay/``), so the sub-command prints
+    that and exits instead of launching anything. Its former launch flags
+    were removed with the launch path — ``hermes dashboard`` owns the
+    listener now. Lifecycle management, doctor, compat, and the read-only
+    secure-link/insecure-api-key surfaces remain.
     """
     sub = subparser.add_subparsers(dest="relay_cmd", required=True)
 
     setup = sub.add_parser("secure-link", help="Check Secure Link readiness and show setup instructions (read-only)")
     setup.add_argument("--host", help="LAN, VPN, or DNS address the phone will use")
     setup.add_argument("--port", type=int, help="Secure Link HTTPS port (default: current configuration)")
-    setup.add_argument("--relay-port", type=int, default=None, help="Running Relay loopback port")
+    setup.add_argument(
+        "--relay-port",
+        type=int,
+        default=None,
+        help=(
+            "(legacy) Probe a direct relay listener on this port instead of "
+            "the dashboard plugin ingress"
+        ),
+    )
     setup.add_argument("--json", action="store_true", help="Emit the same readiness report used by Dashboard and Desktop")
     setup.set_defaults(func=relay_secure_link_command)
 
     start = sub.add_parser(
         "start",
-        help="Run the Hermes Agent Assistant WSS server (chat + terminal + bridge)",
-    )
-    start.add_argument("--host", metavar="HOST", help="Bind address (default: 0.0.0.0)")
-    start.add_argument("--port", type=int, help="Listen port (default: 8767)")
-    import argparse
-    start.add_argument("--secure-link", action=argparse.BooleanOptionalAction, default=None,
-                       help="Enable or disable the optional pinned-TLS listener")
-    start.add_argument("--secure-link-host", help="Secure Link bind/advertised address")
-    start.add_argument("--secure-link-port", type=int, help="Secure Link HTTPS port (default: 9443)")
-    start.add_argument(
-        "--no-ssl",
-        action="store_true",
-        help="Disable SSL (development only)",
-    )
-    start.add_argument(
-        "--shell",
-        metavar="PATH",
-        help="Default shell for terminal sessions (absolute path; default: $SHELL)",
-    )
-    start.add_argument(
-        "--webapi-url",
-        metavar="URL",
-        help="Hermes WebAPI base URL (default: http://localhost:8642)",
-    )
-    start.add_argument(
-        "--log-level",
-        choices=["DEBUG", "INFO", "WARNING", "ERROR"],
-        help="Log level (default: INFO)",
-    )
-    start.add_argument(
-        "--allow-insecure-api-key",
-        "--allow-insecure-api-bearer",
-        action="store_true",
-        dest="allow_insecure_api_bearer",
-        help=(
-            "Allow Hermes API-key voice auth over non-loopback plain HTTP "
-            "(local LAN testing only)."
-        ),
+        help="(retired) In-process, served by the webapp — no listener is launched",
     )
     start.set_defaults(func=relay_start_command)
 
@@ -218,7 +192,11 @@ def register_relay_cli(subparser) -> None:
     )
     doctor.add_argument("--api-url", help="Hermes API base URL")
     doctor.add_argument("--dashboard-url", help="Hermes dashboard base URL")
-    doctor.add_argument("--relay-port", type=int, help="Relay loopback port")
+    doctor.add_argument(
+        "--relay-port",
+        type=int,
+        help="Legacy direct-relay port (retired under Option A; accepted for compatibility)",
+    )
     doctor.add_argument(
         "--timeout",
         type=float,
@@ -273,7 +251,15 @@ def register_relay_cli(subparser) -> None:
         default="127.0.0.1",
         help="Loopback relay host to contact (default: 127.0.0.1)",
     )
-    insecure.add_argument("--port", type=int, help="Relay port (default: RELAY_PORT or 8767)")
+    insecure.add_argument(
+        "--port",
+        type=int,
+        help=(
+            "(legacy) Probe a direct relay listener on this port instead of "
+            "the dashboard plugin ingress (default: ingress; RELAY_PORT also "
+            "opts in)"
+        ),
+    )
     insecure.add_argument("--json", action="store_true", help="Print raw JSON")
     insecure.set_defaults(func=relay_insecure_api_key_command)
 
@@ -334,15 +320,34 @@ def relay_doctor_command(args) -> None:
 
 
 def relay_secure_link_command(args: Namespace) -> None:
-    """Read the running host's report without enabling, rotating, or restarting."""
-    relay_port = args.relay_port or int(os.environ.get("RELAY_PORT", "8767"))
-    if not 1 <= relay_port <= 65535:
-        raise SystemExit("Relay port must be between 1 and 65535")
+    """Read the running host's report without enabling, rotating, or restarting.
+
+    Option A: the report route lives on the dashboard-mounted plugin
+    ingress, so the default target is that loopback surface. An explicit
+    ``--relay-port`` (or ``RELAY_PORT`` env) is the deliberate legacy
+    opt-in for probing an older direct listener.
+    """
     query = urllib.parse.urlencode({
         key: value for key, value in {"host": args.host, "port": args.port}.items() if value is not None
     })
+    legacy_port = getattr(args, "relay_port", None)
+    if legacy_port is None:
+        raw = (os.environ.get("RELAY_PORT") or "").strip()
+        legacy_port = int(raw) if raw else None
+    if legacy_port is not None:
+        if not 1 <= legacy_port <= 65535:
+            raise SystemExit("Relay port must be between 1 and 65535")
+        target = f"http://127.0.0.1:{legacy_port}/secure-link/preflight"
+        headers: dict = {}
+    else:
+        from .pair import RELAY_PLUGIN_PREFIX, _relay_plugin_http_base, _session_token_headers
+
+        target = f"{_relay_plugin_http_base()}{RELAY_PLUGIN_PREFIX}/secure-link/preflight"
+        headers = _session_token_headers()
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{relay_port}/secure-link/preflight?{query}", timeout=15) as response:
+        with urllib.request.urlopen(
+            urllib.request.Request(f"{target}?{query}", headers=headers), timeout=15
+        ) as response:
             report = json.load(response)
     except (urllib.error.URLError, OSError, ValueError) as exc:
         raise SystemExit("Secure Link checks are unavailable. Start/update Relay and retry; no configuration was changed.") from exc
@@ -467,75 +472,26 @@ def relay_update_check_command(args) -> None:
 
 
 def relay_start_command(args) -> None:
-    """Run the relay server in the foreground.
+    """``hermes relay start`` is retired under Option A.
 
-    Assembles a ``RelayConfig`` from env, applies CLI overrides, then hands
-    off to :func:`plugin.relay.server.main`. Lazy-imports so ``hermes --help``
-    stays fast.
+    The standalone :8767 aiohttp listener, its ``RelayConfig`` assembly and
+    the ``web.run_app`` foreground launch are gone: the relay now runs
+    in-process inside the webapp/gateway, mounted at
+    ``/api/plugins/hermes-relay/``, and the webapp owns the listener. This
+    sub-command survives only so old scripts and muscle memory get a clear
+    answer instead of an "invalid choice" error.
     """
-    import logging
-    import sys
-
-    from aiohttp import web
-
-    from .relay import __version__
-    from .relay.config import RelayConfig
-    from .relay.server import create_app, _create_ssl_context
-
-    config = RelayConfig.from_env()
-    if getattr(args, "host", None):
-        config.host = args.host
-    if getattr(args, "port", None):
-        config.port = args.port
-    if getattr(args, "webapi_url", None):
-        config.webapi_url = args.webapi_url
-    if getattr(args, "secure_link", None) is not None:
-        config.secure_proxy_enabled = args.secure_link
-    if getattr(args, "secure_link_host", None):
-        config.secure_proxy_host = args.secure_link_host
-    if getattr(args, "secure_link_port", None) is not None:
-        config.secure_proxy_port = args.secure_link_port
-    if getattr(args, "log_level", None):
-        config.log_level = args.log_level
-    if getattr(args, "shell", None):
-        config.terminal_shell = args.shell
-    if getattr(args, "allow_insecure_api_bearer", False):
-        config.allow_insecure_api_bearer = True
-
-    logging.basicConfig(
-        level=getattr(logging, config.log_level, logging.INFO),
-        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-        datefmt="%Y-%m-%d %H:%M:%S",
-    )
-
-    app = create_app(config)
-
-    ssl_ctx = None if getattr(args, "no_ssl", False) else _create_ssl_context(config)
-    if ssl_ctx is None and not getattr(args, "no_ssl", False):
-        logging.warning(
-            "No SSL cert/key configured. Use --no-ssl for development, "
-            "or set RELAY_SSL_CERT and RELAY_SSL_KEY for production."
-        )
-
-    scheme = "wss" if ssl_ctx else "ws"
-    logging.info(
-        "Starting Hermes Agent Assistant v%s on %s://%s:%d",
-        __version__,
-        scheme,
-        config.host,
-        config.port,
-    )
-
-    web.run_app(
-        app,
-        host=config.host,
-        port=config.port,
-        ssl_context=ssl_ctx,
-        print=None,
-    )
+    print("in-process, served by the webapp")
+    print("Start the webapp instead: hermes dashboard")
 
 
-def _relay_cli_port(args) -> int:
+def _relay_cli_port(args) -> int | None:
+    """Explicit relay port, or ``None`` for the Option A default target.
+
+    An explicit ``--port`` / ``RELAY_PORT`` opts into probing a retired
+    direct relay listener; when neither is set, callers target the
+    dashboard-mounted plugin ingress instead of the old ``:8767`` default.
+    """
     if getattr(args, "port", None) is not None:
         return int(args.port)
     raw = os.environ.get("RELAY_PORT", "").strip()
@@ -544,23 +500,35 @@ def _relay_cli_port(args) -> int:
             return int(raw)
         except ValueError:
             print(
-                f"warning: invalid RELAY_PORT={raw!r}; using 8767",
+                f"warning: invalid RELAY_PORT={raw!r}; using the dashboard "
+                "plugin ingress",
                 file=sys.stderr,
             )
-    return 8767
+    return None
 
 
 def _relay_security_request(
     *,
     host: str,
-    port: int,
+    port: int | None,
     allow_insecure_api_bearer: bool | None,
     timeout: float = 5.0,
 ) -> dict:
-    url = f"http://{host}:{port}/relay/security"
+    if port is None:
+        # Option A default: the route lives on the dashboard-mounted
+        # plugin ingress; ``port`` is the explicit legacy-direct opt-in.
+        # Upstream's auth middleware 401s every /api/* path outside
+        # PUBLIC_API_PATHS, so (exactly like the secure-link branch
+        # above) this ingress request must carry the session token.
+        from .pair import RELAY_PLUGIN_PREFIX, _relay_plugin_http_base, _session_token_headers
+
+        url = f"{_relay_plugin_http_base()}{RELAY_PLUGIN_PREFIX}/relay/security"
+        headers: dict[str, str] = _session_token_headers()
+    else:
+        url = f"http://{host}:{port}/relay/security"
+        headers = {}
     data: bytes | None = None
     method = "GET"
-    headers: dict[str, str] = {}
     if allow_insecure_api_bearer is not None:
         method = "PATCH"
         data = json.dumps(
@@ -623,10 +591,19 @@ def relay_insecure_api_key_command(args) -> None:
 
     enabled = bool(data.get("allow_insecure_api_bearer"))
     label = "enabled" if enabled else "disabled"
-    if desired is None:
-        print(f"Insecure API-key voice auth is {label} on {host}:{port}.")
+    if port is None:
+        # Default mode targets the dashboard plugin ingress, whose base
+        # already names host and port; ``port`` itself is None here, so
+        # printing ``{host}:{port}`` would emit a meaningless ``:None``.
+        from .pair import _relay_plugin_http_base
+
+        where = _relay_plugin_http_base()
     else:
-        print(f"Insecure API-key voice auth {label} on {host}:{port}.")
+        where = f"{host}:{port}"
+    if desired is None:
+        print(f"Insecure API-key voice auth is {label} on {where}.")
+    else:
+        print(f"Insecure API-key voice auth {label} on {where}.")
     if enabled:
         print(
             "Plain HTTP LAN voice requests can now use the saved Hermes API key. "

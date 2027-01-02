@@ -9,7 +9,7 @@ independent capabilities:
 
 - Dashboard/Gateway URL (`http(s)://host:9119`) and dashboard session for primary Chat, sessions, Manage, and standard voice
 - Optional API server URL (`http(s)://host:8642`) and API key for explicit Direct API or advanced headless compatibility
-- Optional Relay URL (`ws(s)://host:8767`) and pairing record for Terminal, Bridge, and relay-only power tools
+- Optional Relay URL (the Dashboard origin's `/api/plugins/hermes-relay/transport`) and pairing record for Terminal, Bridge, and relay-only power tools
 - Connection-scoped Dashboard cookies or native sign-in tokens, API credentials,
   and Relay session credentials; authentication never carries into another
   saved connection
@@ -178,7 +178,7 @@ hermes pair --mode auto --prefer tailscale
 The helper publishes dedicated tailnet HTTPS `:10443` for local Dashboard
 `:9119` and its same-origin Relay path. The dedicated port avoids conflicts
 with Traefik, Caddy, or nginx on `:443`. Direct API remains optional on
-`:8642`; direct Relay `:8767` is legacy compatibility. A manually exposed
+`:8642`; direct Relay `:8767` is retired — there is no such port. A manually exposed
 `http://100.x.y.z:9119` Dashboard also works over the encrypted tailnet, but it
 is not the recommended helper route and has no application TLS.
 The route menu in Settings

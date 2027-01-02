@@ -45,7 +45,11 @@ class DesktopToolAvailabilityTests(unittest.TestCase):
 
     def test_default_relay_url_uses_ipv4_loopback_and_override_is_preserved(self) -> None:
         with patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(desktop_tool._relay_url(), "http://127.0.0.1:8767")
+            # Option A default: the webapp host's loopback plugin ingress.
+            self.assertEqual(
+                desktop_tool._relay_url(),
+                "http://127.0.0.1:9119/api/plugins/hermes-relay",
+            )
         with patch.dict(os.environ, {"DESKTOP_RELAY_URL": "http://[::1]:9876"}, clear=True):
             self.assertEqual(desktop_tool._relay_url(), "http://[::1]:9876")
 

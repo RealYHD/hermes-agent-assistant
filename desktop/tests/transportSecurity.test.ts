@@ -179,12 +179,25 @@ test('secure proxy transport sends the Relay session on the WebSocket upgrade', 
   transport.kill()
 })
 
-test('RelayTransport rejects Dashboard ingress without ticket support', () => {
-  assert.throws(
-    () => new RelayTransport({
-      url: 'wss://dashboard.example.test/base/api/plugins/hermes-relay/transport/ws',
-      sessionToken: 'session-secret',
-    }),
-    /Dashboard WebSocket ticket support/,
-  )
+test('RelayTransport dials the Dashboard ingress WebSocket with the session header', () => {
+  let dialed: { url: string; headers?: Record<string, string> } | undefined
+  const socket = {
+    readyState: 0,
+    send() {}, close() {},
+    addEventListener() {}
+  }
+  // A plain ws:// ingress keeps the constructor/start path free of the TOFU
+  // TLS probe; ingress detection is path-based, so the dial rewrite and the
+  // session-header default are fully exercised either way.
+  const transport = new RelayTransport({
+    url: 'ws://dashboard.example.test/base/api/plugins/hermes-relay/transport',
+    sessionToken: 'session-secret',
+    wsFactory: (url, received) => { dialed = { url, headers: received }; return socket }
+  })
+  transport.start()
+  assert.deepEqual(dialed, {
+    url: 'ws://dashboard.example.test/base/api/plugins/hermes-relay/transport/ws',
+    headers: { 'X-Hermes-Relay-Session': 'session-secret' },
+  })
+  transport.kill()
 })

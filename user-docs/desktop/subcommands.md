@@ -31,11 +31,11 @@ Manage which paired Hermes host the desktop daemon serves and its local access p
 
 ```bash
 hermes-relay hosts list
-hermes-relay hosts select wss://home.example:8767
-hermes-relay hosts access restricted --remote wss://home.example:8767
-hermes-relay hosts access ask-every-time --remote wss://home.example:8767
-hermes-relay hosts access standard --remote wss://home.example:8767
-hermes-relay hosts access full-access --remote wss://home.example:8767 --yes
+hermes-relay hosts select wss://home.example/api/plugins/hermes-relay/transport
+hermes-relay hosts access restricted --remote wss://home.example/api/plugins/hermes-relay/transport
+hermes-relay hosts access ask-every-time --remote wss://home.example/api/plugins/hermes-relay/transport
+hermes-relay hosts access standard --remote wss://home.example/api/plugins/hermes-relay/transport
+hermes-relay hosts access full-access --remote wss://home.example/api/plugins/hermes-relay/transport --yes
 ```
 
 Capability changes automatically select a matching preset; combinations that do not match one are shown as **Custom**.
@@ -115,9 +115,9 @@ The image is staged on the server via the `image.attach.bytes` RPC (server-side 
 Mint a pairing code on the server, exchange it here.
 
 ```bash
-hermes-relay pair --remote ws://<host>:8767              # interactive (prompts for code)
-hermes-relay pair <CODE> --remote ws://<host>:8767       # positional code (avoids paste issues)
-hermes-relay pair --code <CODE> --remote ws://<host>:8767
+hermes-relay pair --remote ws://<host>:9119/api/plugins/hermes-relay/transport              # interactive (prompts for code)
+hermes-relay pair <CODE> --remote ws://<host>:9119/api/plugins/hermes-relay/transport       # positional code (avoids paste issues)
+hermes-relay pair --code <CODE> --remote ws://<host>:9119/api/plugins/hermes-relay/transport
 hermes-relay pair --pair-qr '<v3-QR-payload>'            # multi-endpoint ADR 24 flow
 ```
 
@@ -131,7 +131,7 @@ One-shot equivalent of the `Ctrl+A v` chord — useful from outside `shell` mode
 
 ```bash
 hermes-relay paste                          # one-shot stage current clipboard image
-hermes-relay paste --remote ws://<host>:8767
+hermes-relay paste --remote ws://<host>:9119/api/plugins/hermes-relay/transport
 ```
 
 ## `hermes-relay plugins`
@@ -162,7 +162,7 @@ hermes-relay status --json --reveal-tokens   # full tokens (careful — don't pa
 
 Output per URL:
 ```
-ws://192.168.1.100:8767
+ws://192.168.1.100:9119/api/plugins/hermes-relay/transport
     server:   0.6.0
     paired:   2h ago
     token:    79d2cf41…8d8c
@@ -193,7 +193,7 @@ Bare `hermes-relay` remains the normal resume path. Use `sessions list` when you
 Ask the server what tool access the agent will have on this connection. Hits `tools.list` RPC, prints the toolset taxonomy.
 
 ```bash
-hermes-relay tools --remote ws://<host>:8767            # summary
+hermes-relay tools --remote ws://<host>:9119/api/plugins/hermes-relay/transport            # summary
 hermes-relay tools --remote <url> --verbose             # per-tool detail per toolset
 hermes-relay tools --remote <url> --json                # machine-readable
 ```
@@ -206,7 +206,7 @@ Server-side paired-device management (the relay's `GET/DELETE/PATCH /sessions` H
 
 ```bash
 hermes-relay devices                               # list (defaults to the one stored relay)
-hermes-relay devices --remote ws://<host>:8767     # list specific relay
+hermes-relay devices --remote ws://<host>:9119/api/plugins/hermes-relay/transport     # list specific relay
 hermes-relay devices revoke abc12345               # destroy a session by token prefix
 hermes-relay devices extend abc12345 --ttl 604800  # extend TTL (seconds)
 hermes-relay devices --json                        # machine-readable (redacted)
@@ -265,7 +265,7 @@ $ hermes-relay daemon status
 hermes-relay daemon
   state:    ● connected
   pid:      48213
-  relay:    ws://<host>:8767
+  relay:    ws://<host>:9119/api/plugins/hermes-relay/transport
   uptime:   3h 12m
   server:   1.2.0
   tools:    23 advertised

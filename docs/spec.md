@@ -497,12 +497,14 @@ As of **v3 (ADR 24)**, the QR can also carry an ordered list of **endpoint candi
    same-origin Relay URLs; API remains optional. Generated defaults order secure
    candidates (Hermes Secure Link when enabled, then Tailscale/public TLS) before plain LAN,
    with 0 = highest. --mode lan/tailscale/public emits only that candidate.
-3. If a relay is reachable internally at localhost:RELAY_PORT (default 8767):
+3. If the relay plugin ingress is reachable on the loopback webapp host
+   (default `127.0.0.1:9119/api/plugins/hermes-relay`):
    a. Mint a fresh 6-char code from A-Z / 0-9
-   b. Compute the transport hint (wss / ws) from the relay's TLS config
-   c. POST /pairing/register { code, ttl_seconds, grants, transport_hint,
-      endpoints? } (loopback only — the relay clears all rate-limit
-      blocks on success so stale blocks don't prevent legitimate re-pair)
+   b. Compute the transport hint (wss / ws) from the Dashboard origin's scheme
+   c. POST /api/plugins/hermes-relay/pairing/register { code, ttl_seconds,
+      grants, transport_hint, endpoints? } (loopback only — the relay clears
+      all rate-limit blocks on success so stale blocks don't prevent
+      legitimate re-pair)
    d. Build the payload dict (`hermes: 3` when endpoints present, else
       `hermes: 2`), HMAC-SHA256-sign it with the host-local secret at
       ~/.hermes/hermes-relay-qr-secret (auto-created, 32 bytes, mode
@@ -522,8 +524,8 @@ As of **v3 (ADR 24)**, the QR can also carry an ordered list of **endpoint candi
    selectable rows have one radio semantics node each and scroll when needed.
    The host-approved lifetime and grants remain authoritative; choosing a
    longer duration cannot expand that approval.
-8. Phone opens the candidate's Relay transport (normally the Dashboard
-   same-origin plugin path; direct `:8767` is legacy compatibility) with the pairing code + confirmed
+8. Phone opens the candidate's Relay transport (the Dashboard
+   same-origin plugin path; the direct `:8767` lane is retired) with the pairing code + confirmed
    ttl_seconds + grants in the first system/auth envelope.
 9. Relay consumes the code (host-registered metadata wins over phone-sent
    metadata — operator policy is authoritative), creates a Session with
@@ -594,8 +596,8 @@ Biometric gate on the app side for terminal access (fingerprint/face) remains pl
 - `relay` — **optional** and nullable. Present only when the pair command found a running relay and successfully pre-registered a pairing code with it.
 - `relay.url` — full WebSocket URL. New normal candidates use the Dashboard's
   `/api/plugins/hermes-relay/transport` base and derive `/ws` and `/health`
-  from it. Direct `:8767` URLs remain
-  valid only for existing clients and explicit legacy compatibility.
+  from it. Direct `:8767` URLs are retired — nothing advertises or
+  publishes that port anymore.
 - `relay.code` — 6-char one-shot pairing code from `A-Z / 0-9`. Expires 10 minutes after registration.
 - `relay.ttl_seconds` — **optional**. Operator-chosen session lifetime in seconds. `0` means never expire. When present, the phone's TTL picker preselects this value; when missing, the phone picks a default based on transport hint (wss → 30d, ws → 7d). The user always confirms via the picker dialog.
 - `relay.grants` — **optional**. Per-channel expiries in seconds-from-now. Map keys: `"terminal"`, `"bridge"`. Each grant is clamped server-side to the overall session TTL — a grant cannot outlive its session. Default caps if unspecified: terminal 30 days, bridge 7 days.
@@ -632,7 +634,7 @@ Implementation references:
 | Cert pinning | TOFU via `CertPinStore` — SHA-256 SPKI fingerprint recorded per `host:port` on first successful wss connect. Subsequent connects verify via OkHttp `CertificatePinner`. Pin wiped explicitly on QR re-pair (`applyServerIssuedCodeAndReset`). Plain ws:// short-circuits pinning entirely. |
 | QR integrity | HMAC-SHA256 over canonicalized payload. Host-local secret at `~/.hermes/hermes-relay-qr-secret`. Phone parses + stores the signature but does NOT verify yet (secret distribution TBD). |
 | Tailscale detection | Informational only — `tailscale0` interface + `100.64.0.0/10` CGNAT + `.ts.net` hostname checks. Displayed as a Connection-section chip. Does NOT auto-change TTL defaults. |
-| Tailscale helper (first-class) | `plugin/relay/tailscale.py` + `hermes-relay-tailscale` CLI (ADR 25). Recommended setup uses helper-reported `recommended_listener_port` (`:10443` by default) for local Dashboard `:9119` and its same-origin Relay ingress, avoiding conflicts with existing Traefik, Caddy, or nginx HTTPS listeners on `:443`. API `:8642` is optional; `:443`/`:9119` remain migration/explicit routes and direct Relay `:8767` is legacy compatibility. |
+| Tailscale helper (first-class) | `plugin/relay/tailscale.py` + `hermes-relay-tailscale` CLI (ADR 25). Recommended setup uses helper-reported `recommended_listener_port` (`:10443` by default) for local Dashboard `:9119` and its same-origin Relay ingress, avoiding conflicts with existing Traefik, Caddy, or nginx HTTPS listeners on `:443`. API `:8642` is optional; `:443`/`:9119` remain migration/explicit routes and direct Relay `:8767` is retired (cleanup path only). |
 | Multi-endpoint pairing | Single QR carries an ordered list of `role: lan/tailscale/public/...` candidates with strict-priority selection (ADR 24). Phone re-probes reachability on every network change. Per-candidate `transport_hint` drives the plaintext-`ws://` consent dialog. |
 | Device revocation | Paired Devices screen → `GET /sessions` (tokens masked to 8-char prefix) / `DELETE /sessions/{token_prefix}` (self-revoke allowed, wipes local state + redirects to pair flow). Any paired device can revoke any other — trade-off documented in ADR 15. |
 | Session policy updates | `PATCH /sessions/{token_prefix}` is self-targeted and reduction-only for normal Relay bearers. Extending a lifetime, adding or lengthening grants, or changing another session requires a fresh operator-approved pairing flow. |
@@ -658,16 +660,18 @@ Implementation references:
 
 ### Server (Relay)
 - **Language:** Python 3.11+
-- **Framework:** aiohttp (matches existing relay)
+- **Framework:** Starlette router (`plugin/relay/routes.py`) mounted by the webapp host; the proven aiohttp route handlers are reused in-process
 - **Terminal:** `asyncio` + `pty` module for PTY, `libtmux` for session management
 - **Chat proxy:** HTTP client to Hermes WebAPI (localhost:8642 or direct `run_agent`)
-- **Internal port:** 8767. The Dashboard plugin exposes the normal external
-  Relay WebSocket under the selected Dashboard origin (LAN commonly uses
-  `:9119`; recommended Tailscale uses HTTPS `:10443` → local `:9119`); direct external `:8767`
-  is legacy compatibility. The standalone bridge relay on 8766 was retired in
+- **Hosting:** in-process inside the webapp host at `/api/plugins/hermes-relay`.
+  There is no standalone `:8767` listener and no `hermes-relay.service` unit.
+  The external Relay WebSocket lives under the selected Dashboard origin (LAN
+  commonly uses `:9119`; recommended Tailscale uses HTTPS `:10443` → local
+  `:9119`); the legacy direct `:8767` publication is retired and only its
+  cleanup path remains. The standalone bridge relay on 8766 was retired in
   Phase 3 Wave 1 (2026-04-12), and bridge is multiplexed alongside terminal,
-  voice, and media on the unified Relay process.
-- **TLS:** Let's Encrypt via certbot, or reverse proxy through Caddy/nginx
+  voice, and media on the unified relay.
+- **TLS:** owned by the ingress — Tailscale HTTPS `:10443`, or a Caddy/nginx reverse proxy in front of the Dashboard
 
 ### CI/CD (GitHub Actions)
 - **CI:** Lint (ktlint) → Build → Test → Upload APK artifact
@@ -816,7 +820,7 @@ hermes-android/
 │   │   ├── chat.py            # proxies to Hermes WebAPI
 │   │   ├── terminal.py        # PTY-backed shell handler (Phase 2)
 │   │   └── bridge.py          # WSS bridge command dispatch + response correlation
-│   └── __main__.py            # `python -m plugin.relay`
+│   └── __main__.py            # legacy standalone entrypoint (retired with `:8767`)
 └── relay_server/              # thin shim → plugin.relay (legacy entrypoint)
 ```
 
@@ -1053,7 +1057,7 @@ Uses `asyncio.create_subprocess_exec` with PTY for non-blocking I/O. tmux gives 
 
 Wraps the existing relay protocol. When the agent calls `android_*` tools, the tool handler routes through the relay server's bridge channel to the phone.
 
-**Change from upstream:** The bridge channel is part of the multiplexed WSS connection instead of a separate `ws://` relay on port 8766. The legacy standalone `plugin/tools/android_relay.py` was retired in Phase 3 Wave 1 (2026-04-12) and its functionality migrated to two files in the unified relay: `plugin/tools/android_tool.py` (Hermes tools pointing at `http://127.0.0.1:8767` by default — baseline 14 plus v0.4 expansion) and `plugin/relay/channels/bridge.py` (the `BridgeHandler.handle_command(...)` dispatcher that mints request IDs, sends `bridge.command` envelopes over the shared WSS pipe, and awaits matching `bridge.response` envelopes with a 30s timeout). HTTP routes are registered on `plugin/relay/server.py` between `# === PHASE3-bridge-server ===` markers and delegate through the same handler. Wire protocol is frozen — envelopes match the legacy relay byte-for-byte.
+**Change from upstream:** The bridge channel is part of the multiplexed WSS connection instead of a separate `ws://` relay on port 8766. The legacy standalone `plugin/tools/android_relay.py` was retired in Phase 3 Wave 1 (2026-04-12) and its functionality migrated to two files in the unified relay: `plugin/tools/android_tool.py` (Hermes tools calling the relay's bridge HTTP routes in-process — baseline 14 plus v0.4 expansion) and `plugin/relay/channels/bridge.py` (the `BridgeHandler.handle_command(...)` dispatcher that mints request IDs, sends `bridge.command` envelopes over the shared WSS pipe, and awaits matching `bridge.response` envelopes with a 30s timeout). HTTP routes are registered on `plugin/relay/server.py` between `# === PHASE3-bridge-server ===` markers and delegate through the same handler. Wire protocol is frozen — envelopes match the legacy relay byte-for-byte.
 
 #### 6.4.1 `android_*` tool surface
 
@@ -1399,7 +1403,7 @@ Current Android dependency versions. Source of truth is `gradle/libs.versions.to
 | **Manage** | Dashboard `/api/status`, `/api/auth/me`, `/api/config`, `/api/profiles/*`, `/api/env`, `/api/model/*`, `/api/mcp/*` |
 | **Vanilla Hermes voice** | Dashboard `POST /api/audio/transcribe`, WebSocket `/api/audio/speak-stream`, and `POST /api/audio/speak` compatibility fallback, all scoped by the selected profile when present |
 | **Plugin system** | `register_tool()` via `ctx` for `android_*` and `desktop_*` tools |
-| **Hermes Agent Assistant plugin** | `hermes pair`, `hermes relay start`, `hermes relay doctor`, `hermes relay compat`, dashboard `/relay` plugin tab |
+| **Hermes Agent Assistant plugin** | `hermes pair`, `hermes relay doctor`, `hermes relay compat`, dashboard `/relay` plugin tab (`hermes relay start` is retired — the relay is served in-process by the webapp) |
 | **Dashboard plugin** | Lives at `plugin/dashboard/`; see §10.1 below |
 | **Official Desktop plugin** | Unified-package `plugin/desktop/plugin.js`; official `@hermes/plugin-sdk` only; see §10.2 below |
 
@@ -1427,7 +1431,7 @@ Hermes-Relay ships a hermes-agent Dashboard Plugin that surfaces Hermes-Relay-sp
 | `/relay/info` | GET | Authenticated Relay contract and aggregate status: plugin/protocol versions, capabilities, per-profile enablement, counters, and health. Loopback dashboard requests may omit bearer auth. |
 | `/sessions` | GET | Loopback branch now returns the full session list without a bearer (for the dashboard proxy). Non-loopback callers still require the bearer and retain the `is_current` flag. |
 
-**Auth model.** The dashboard plugin's FastAPI router mounts under `/api/plugins/hermes-relay/*` inside the gateway process (itself bound to localhost). It forwards to the relay at `http://127.0.0.1:{HERMES_RELAY_PORT}` (default 8767). Both hops are loopback-only — no bearer is minted and no new credentials are introduced. Media paths are sanitized to basename-only in `MediaRegistry.list_all()` so even a future decision to expose these routes externally wouldn't leak filesystem layout.
+**Auth model.** The relay's Starlette router mounts under `/api/plugins/hermes-relay/*` inside the gateway process (itself bound to localhost) and calls `RelayCore` directly — there is no separate relay port and no HTTP proxy hop between the webapp and the relay. Loopback callers may omit a bearer on the routes documented above; no new credentials are introduced. Media paths are sanitized to basename-only in `MediaRegistry.list_all()` so even a future decision to expose these routes externally wouldn't leak filesystem layout.
 
 **Frontend.** Source under `plugin/dashboard/src/` (JSX + esbuild), committed pre-built IIFE at `plugin/dashboard/dist/index.js` (about 110 KB minified). Uses the dashboard's `window.__HERMES_PLUGIN_SDK__` global for React + Nous primitives + `fetchJSON()` — no external HTTP library and no bundled React. See ADR 19 in [`docs/decisions.md`](decisions.md) for the architectural rationale.
 

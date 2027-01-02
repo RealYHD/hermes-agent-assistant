@@ -15,8 +15,13 @@ Subcommands (parsed out of ``raw_args`` by :func:`relay_slash_handler`):
 
 All of the real work is delegated to the existing relay logic
 (:mod:`plugin.status`, :mod:`plugin.pair`, and the relay's loopback HTTP
-surface) so this module stays a thin chat-facing veneer. Every handler is
-fully ``try/except``-guarded: a failure returns a friendly one-line message,
+surface) so this module stays a thin chat-facing veneer. Option A: when the
+relay core is live in THIS process (the webapp/gateway host serves it
+in-process), ``pair`` / ``status`` / ``devices`` / ``revoke`` talk to
+:class:`RelayCore` directly — no HTTP hop; the loopback HTTP paths remain as
+the out-of-process fallback (now against the webapp's plugin prefix — the
+standalone ``:8767`` listener is retired). Every handler is fully
+``try/except``-guarded: a failure returns a friendly one-line message,
 never an exception into the host dispatch loop.
 """
 
@@ -37,7 +42,13 @@ logger = logging.getLogger(__name__)
 
 
 def _relay_port() -> int:
-    """Resolve the loopback relay port (``$RELAY_PORT`` or the 8767 default)."""
+    """Resolve the legacy loopback relay port (``$RELAY_PORT`` or 8767).
+
+    Legacy/out-of-process fallback only (``fetch_status`` still takes a
+    port) — the Option A primary lane is the in-process core
+    (:func:`_relay_core`), which needs no port at all. New HTTP fallbacks
+    and all user-facing messages target :func:`_relay_ingress_base`.
+    """
     raw = (os.environ.get("RELAY_PORT") or "").strip()
     if raw:
         try:
@@ -45,6 +56,49 @@ def _relay_port() -> int:
         except ValueError:
             logger.debug("Ignoring invalid RELAY_PORT=%r; using 8767", raw)
     return 8767
+
+
+def _relay_ingress_base() -> str:
+    """Loopback base of the mounted relay router (Option A).
+
+    The standalone ``:8767`` listener is retired: fallback HTTP calls and
+    chat messages point at the webapp host's plugin ingress instead
+    (``HERMES_RELAY_PLUGIN_BASE`` / dashboard-URL aware via plugin.pair).
+    """
+    from .pair import RELAY_PLUGIN_PREFIX, _relay_plugin_http_base
+
+    return f"{_relay_plugin_http_base()}{RELAY_PLUGIN_PREFIX}"
+
+
+def _ingress_request(url: str, method: str) -> urllib.request.Request:
+    """Ingress request carrying the dashboard session token when provisioned."""
+    from .pair import _session_token_headers
+
+    return urllib.request.Request(
+        url, method=method, headers=_session_token_headers()
+    )
+
+
+def _relay_core() -> Any:
+    """The in-process relay core (Option A), or ``None`` outside the
+    webapp/gateway process (callers then use their loopback HTTP fallback)."""
+    try:
+        from .relay.core import current_core
+
+        return current_core()
+    except Exception:  # noqa: BLE001 - bare/standalone environment
+        return None
+
+
+def _session_entry(session: Any) -> dict:
+    """One paired device for the ``/relay devices`` renderer — the fields of
+    the relay's ``GET /sessions`` shape that this command displays."""
+    return {
+        "token_prefix": str(getattr(session, "token", ""))[:8],
+        "device_name": getattr(session, "device_name", None),
+        "client_surface": getattr(session, "client_surface", None),
+        "last_seen": getattr(session, "last_seen", None),
+    }
 
 
 def _fmt_age(seconds: Optional[float]) -> str:
@@ -64,35 +118,18 @@ def _fmt_age(seconds: Optional[float]) -> str:
 # ── /relay status ─────────────────────────────────────────────────────────────
 
 
-def _cmd_status() -> str:
-    """Concise relay-reachability + phone-connection summary for chat."""
-    # Reuse the canonical read-only fetcher from the status CLI so the
-    # chat reply and `hermes-status` agree on parsing/exit semantics.
-    from .status import (
-        EXIT_NO_PHONE,
-        EXIT_OK,
-        EXIT_RELAY_UNREACHABLE,
-        fetch_status,
-    )
-
-    port = _relay_port()
-    code, data, err = fetch_status(port, timeout_s=2.0)
-
-    if code == EXIT_RELAY_UNREACHABLE:
-        return (
-            f"Relay unreachable on 127.0.0.1:{port} "
-            f"({err or 'not running'}). Start it with "
-            "`systemctl --user start hermes-relay`."
-        )
-
-    data = data or {}
-    if code == EXIT_NO_PHONE or not data.get("phone_connected"):
+def _render_status(data: dict, port: Optional[int]) -> str:
+    """Render one ``/bridge/status`` payload for chat (shared by both lanes)."""
+    if not data.get("phone_connected"):
         reason = data.get("error") or "no phone connected"
-        return f"Relay is up on :{port}, but no phone is connected ({reason})."
+        where = f" on :{port}" if port is not None else ""
+        return f"Relay is up{where}, but no phone is connected ({reason})."
 
     # Connected — surface the device line + a couple of quick facts.
     parts = ["Relay up — phone connected."]
-    device = data.get("device") if isinstance(data.get("device"), dict) else {}
+    device = data.get("device")
+    if not isinstance(device, dict):
+        device = {}
     name = device.get("name")
     battery = device.get("battery_percent")
     last_seen = data.get("last_seen_seconds_ago")
@@ -105,30 +142,88 @@ def _cmd_status() -> str:
     return " ".join(parts)
 
 
+def _cmd_status() -> str:
+    """Concise relay-reachability + phone-connection summary for chat.
+
+    Primary lane: the in-process relay core (Option A). Fallback: the
+    canonical read-only fetcher from the status CLI, so the chat reply and
+    `hermes-status` agree on parsing/exit semantics when this process does
+    not host the relay.
+    """
+    core = _relay_core()
+    if core is not None:
+        try:
+            data = core.bridge.status_payload(None)
+        except Exception as exc:
+            if getattr(exc, "status_code", None) == 503:
+                return _render_status(
+                    {"phone_connected": False, "error": "no phone connected"}, None
+                )
+            return _render_status(
+                {"phone_connected": False, "error": str(exc)}, None
+            )
+        return _render_status(dict(data), None)
+
+    from .status import (
+        EXIT_NO_PHONE,
+        EXIT_OK,
+        EXIT_RELAY_UNREACHABLE,
+        fetch_status,
+    )
+
+    port = _relay_port()
+    code, data, err = fetch_status(port, timeout_s=2.0)
+
+    if code == EXIT_RELAY_UNREACHABLE:
+        return (
+            f"Relay unreachable ({err or 'not running'}). The relay is "
+            "in-process, served by the webapp — start it with "
+            "`hermes dashboard`."
+        )
+
+    data = data or {}
+    if code in (EXIT_OK, EXIT_NO_PHONE):
+        return _render_status(data, port)
+    reason = data.get("error") or err or "no phone connected"
+    return _render_status({"phone_connected": False, "error": reason}, port)
+
+
 # ── /relay devices ────────────────────────────────────────────────────────────
 
 
 def _cmd_devices() -> str:
-    """List paired devices via the relay's loopback ``GET /sessions``.
+    """List paired devices.
 
-    Loopback callers without a bearer get the full list (see
-    ``handle_sessions_list`` in the relay server); the response only ever
-    carries token *prefixes*, never full tokens.
+    Primary lane: the in-process relay session store (Option A). Fallback:
+    the relay's loopback ``GET /sessions``. The response only ever carries
+    token *prefixes*, never full tokens.
     """
-    port = _relay_port()
-    url = f"http://127.0.0.1:{port}/sessions"
-    req = urllib.request.Request(url, method="GET")
-    try:
-        with urllib.request.urlopen(req, timeout=2.0) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
-    except (urllib.error.URLError, urllib.error.HTTPError, OSError, ValueError) as exc:
-        return (
-            f"Could not list devices — relay unreachable on 127.0.0.1:{port} "
-            f"({exc})."
-        )
+    core = _relay_core()
+    if core is not None:
+        try:
+            sessions: list = sorted(
+                (_session_entry(s) for s in core.sessions.list_sessions()),
+                key=lambda entry: entry.get("last_seen") or 0.0,
+                reverse=True,
+            )
+        except Exception as exc:  # noqa: BLE001
+            return f"Could not list devices — relay session store unavailable ({exc})."
+    else:
+        url = f"{_relay_ingress_base()}/sessions"
+        req = _ingress_request(url, "GET")
+        try:
+            with urllib.request.urlopen(req, timeout=2.0) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+        except (urllib.error.URLError, urllib.error.HTTPError, OSError, ValueError) as exc:
+            return (
+                f"Could not list devices — relay unreachable at {url} "
+                f"({exc})."
+            )
+        sessions = payload.get("sessions") if isinstance(payload, dict) else None
+        if not isinstance(sessions, list):
+            sessions = []
 
-    sessions = payload.get("sessions") if isinstance(payload, dict) else None
-    if not isinstance(sessions, list) or not sessions:
+    if not sessions:
         return "No paired devices. Run `/relay pair` to mint a pairing code."
 
     lines = [f"Paired devices ({len(sessions)}):"]
@@ -145,15 +240,37 @@ def _cmd_devices() -> str:
 
 
 def _cmd_revoke(token_prefix: str) -> str:
-    """Revoke one paired device through the relay's loopback operator path."""
+    """Revoke one paired device.
+
+    Primary lane: the in-process relay session store (Option A). Fallback:
+    the relay's loopback operator path.
+    """
     prefix = token_prefix.strip()
     if len(prefix) < 4:
         return "Usage: `/relay revoke <token-prefix>` (at least 4 characters)."
 
+    core = _relay_core()
+    if core is not None:
+        try:
+            matches = core.sessions.find_by_prefix(prefix)
+        except Exception as exc:  # noqa: BLE001
+            return f"Could not revoke `{prefix}` — session store unavailable ({exc})."
+        if len(matches) == 0:
+            return f"No paired device matches `{prefix}`. Run `/relay devices` to refresh."
+        if len(matches) > 1:
+            return f"More than one device matches `{prefix}`. Use a longer token prefix."
+        try:
+            confirmed = bool(core.sessions.revoke_session(matches[0].token))
+        except Exception as exc:  # noqa: BLE001
+            return f"Could not revoke `{prefix}` — {exc}"
+        if confirmed:
+            return f"Revoked paired device `{prefix}`."
+        return f"Relay did not confirm revocation for `{prefix}`."
+
     port = _relay_port()
     encoded_prefix = urllib.parse.quote(prefix, safe="")
-    url = f"http://127.0.0.1:{port}/sessions/{encoded_prefix}"
-    req = urllib.request.Request(url, method="DELETE")
+    url = f"{_relay_ingress_base()}/sessions/{encoded_prefix}"
+    req = _ingress_request(url, "DELETE")
     try:
         with urllib.request.urlopen(req, timeout=2.0) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
@@ -165,8 +282,8 @@ def _cmd_revoke(token_prefix: str) -> str:
         return f"Could not revoke `{prefix}` — relay returned HTTP {exc.code}."
     except (urllib.error.URLError, OSError, ValueError) as exc:
         return (
-            f"Could not revoke `{prefix}` — relay unreachable on "
-            f"127.0.0.1:{port} ({exc})."
+            f"Could not revoke `{prefix}` — relay unreachable at "
+            f"{url} ({exc})."
         )
 
     if isinstance(payload, dict) and payload.get("ok") is True:
@@ -188,23 +305,36 @@ def _seconds_since(epoch_ts: Any) -> Optional[float]:
 
 
 def _cmd_pair() -> str:
-    """Mint a fresh pairing code on the running relay (loopback only).
+    """Mint a fresh pairing code.
 
-    Uses the exact same path as ``hermes pair --register-code``: generate a
-    6-char code locally, then pre-register it with the relay via the
-    loopback-only ``POST /pairing/register`` endpoint. The phone claims the
-    code to complete pairing.
+    Primary lane: the in-process relay pairing manager (Option A — this
+    process hosts the relay, so registration is a direct call). Fallback:
+    the same path as ``hermes pair --register-code`` — generate a 6-char code
+    locally, then pre-register it with the relay via the loopback-only
+    ``POST /pairing/register`` endpoint. The phone claims the code to
+    complete pairing.
     """
     from .pair import _generate_relay_code, register_relay_code, render_host_connection_routes
 
-    port = _relay_port()
     code = _generate_relay_code()
-    ok = register_relay_code(port, code, timeout_s=2.0)
+    core = _relay_core()
+    if core is not None:
+        try:
+            ok = bool(core.pairing.register_code(code))
+        except Exception:  # noqa: BLE001
+            logger.debug("in-process pairing registration failed", exc_info=True)
+            ok = False
+    else:
+        ok = register_relay_code(_relay_port(), code, timeout_s=2.0)
     if not ok:
+        detail = (
+            ""
+            if core is not None
+            else f" (pairing ingress unreachable at {_relay_ingress_base()}/health)"
+        )
         return (
-            f"Could not mint a pairing code — relay not reachable on "
-            f"127.0.0.1:{port}, or pairing registration failed. Is "
-            "`hermes-relay` running on this host?"
+            f"Could not mint a pairing code — pairing registration failed{detail}. "
+            "Is the Hermes webapp running on this host?"
         )
     try:
         routes = render_host_connection_routes()

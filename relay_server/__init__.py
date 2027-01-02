@@ -1,10 +1,12 @@
-"""Compat shim — the canonical relay lives at ``plugin.relay``.
+"""Compat package — the standalone relay lane is retired (Option A).
 
-Kept so existing entrypoints (``python -m relay_server``, legacy imports in
-scripts and docs) continue to work after the Phase 2 plugin consolidation.
-New code should import from ``plugin.relay`` directly.
+The relay is served in-process by the Hermes webapp host under
+``/api/plugins/hermes-relay/`` (Dashboard transport at
+``/api/plugins/hermes-relay/transport``); there is no standalone
+``:8767`` server left to run or re-export. New code should use
+``plugin.relay`` directly. This package exists only so legacy imports
+and packaging/CI references to ``relay_server`` resolve cleanly — see
+``relay_server/__main__.py`` for the retired entry point's message.
 """
 
-from plugin.relay import __version__, create_app, main  # noqa: F401
-
-__all__ = ["__version__", "create_app", "main"]
+__all__: list[str] = []

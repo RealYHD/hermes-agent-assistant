@@ -1,16 +1,32 @@
-"""Entry point: ``python -m relay_server`` — delegates to ``plugin.relay``.
+"""Entry point: ``python -m relay_server`` — RETIRED.
 
-Kept as a thin shim so legacy docs, scripts, and systemd units that still
-reference ``relay_server`` keep working. The ``load_hermes_env`` call
-mirrors the one in ``plugin/relay/__main__.py`` so both entry points
-bootstrap ``~/.hermes/.env`` identically — without this, launching via
-the legacy entrypoint would skip env loading and 500 on voice endpoints.
+The standalone relay lane is gone (Option A): the relay is served
+in-process by the Hermes webapp host under ``/api/plugins/hermes-relay/``
+and reached through the Dashboard transport at
+``/api/plugins/hermes-relay/transport`` (Dashboard ``:9119``). There is no
+``:8767`` listener to launch any more, so this module no longer delegates
+to ``plugin.relay.server`` — it only exists so legacy
+``python -m relay_server`` invocations and packaging/CI references fail
+with a clear explanation instead of an ImportError.
 """
 
-from plugin.relay._env_bootstrap import load_hermes_env
+from __future__ import annotations
 
-load_hermes_env()
+import sys
 
-from plugin.relay.server import main  # noqa: E402  — import order is deliberate
+_MESSAGE = (
+    "relay_server: the standalone relay server has been retired.\n"
+    "  The relay now runs in-process under the Hermes webapp host and is\n"
+    "  reached through the Dashboard transport:\n"
+    "    http://127.0.0.1:9119/api/plugins/hermes-relay/transport\n"
+    "  (health: .../transport/health). There is no :8767 server to start."
+)
 
-main()
+
+def main() -> int:
+    print(_MESSAGE, file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

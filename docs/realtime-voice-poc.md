@@ -896,7 +896,8 @@ or disable with environment variables when needed for a temporary test:
 $env:RELAY_VOICE_OUTPUT_PROVIDER = "xai_tts"
 $env:RELAY_VOICE_OUTPUT_MODEL = "xai-tts"
 $env:RELAY_VOICE_OUTPUT_VOICE = "eve"
-python -m plugin.relay --no-ssl
+# The relay runs in-process: restart the webapp so it picks up these values.
+hermes dashboard
 ```
 
 Android Voice Settings uses the advertised provider metadata for dropdowns while
@@ -1012,8 +1013,8 @@ python -m compileall plugin\relay plugin\voice_lab
 # Remote relay checks
 ssh you@hermes-host "cd ~/.hermes/hermes-relay && ~/.hermes/hermes-agent/venv/bin/python -m compileall plugin/relay plugin/voice_lab"
 ssh you@hermes-host "cd ~/.hermes/hermes-relay && ~/.hermes/hermes-agent/venv/bin/python -m unittest plugin.tests.test_voice_output_routes plugin.tests.test_voice_lab -v"
-ssh you@hermes-host "systemctl --user restart hermes-relay.service"
-ssh you@hermes-host "curl -fsS http://127.0.0.1:8767/health"
+ssh you@hermes-host "systemctl --user restart hermes-dashboard"
+ssh you@hermes-host "curl -fsS http://127.0.0.1:9119/api/plugins/hermes-relay/transport/health"
 ```
 
 Live relay smoke used the configured server token without printing secrets:
@@ -1026,7 +1027,7 @@ cd $HOME/.hermes/hermes-relay
 $HOME/.hermes/hermes-agent/venv/bin/python - <<'PY'
 import asyncio, base64, json, os, time, aiohttp
 
-BASE = "http://127.0.0.1:8767"
+BASE = "http://127.0.0.1:9119/api/plugins/hermes-relay"
 HEADERS = {"Authorization": f"Bearer {os.environ['API_SERVER_KEY']}"}
 
 async def main():
@@ -1095,7 +1096,8 @@ On the phone:
 1. Unlock the device.
 2. Open Hermes Relay sideload build `0.8.0-sideload`.
 3. Confirm it reconnects to the active relay route, for example
-   `ws://192.168.1.100:8767/ws` or the configured Tailscale route.
+   `ws://192.168.1.100:9119/api/plugins/hermes-relay/transport` or the
+   configured Tailscale route.
 4. Start tap-to-talk and say: `check the relay status`.
 5. Wait for the spoken status/tool narration and assistant reply.
 6. Interrupt while it is speaking to verify barge-in cancellation/resume.
@@ -1119,7 +1121,7 @@ adb logcat -d -v time |
   Select-String -Pattern "VoiceViewModel|RelayVoiceClient|voice/output|voice.response|voice.audio|voice.session|voice.replay|session.resume|replayed|RealtimePcmPlayer|BargeIn|transcribe|synthesize|auth.ok|sendMessage|tool|ConnectionManager|endpoint fallback|probeAndReconnect" |
   Select-Object -Last 260
 
-ssh you@hermes-host 'journalctl --user -u hermes-relay.service --since "10 minutes ago" --no-pager | grep -E "Client connected|Client disconnected|voice.output|voice/output|voice/realtime|voice.session|voice.replay|session.resume|detached|resumed|resume_failed|voice/config|voice/transcribe|voice/synthesize|ERROR|Traceback" | tail -160'
+ssh you@hermes-host 'journalctl --user -u hermes-dashboard --since "10 minutes ago" --no-pager | grep -E "Client connected|Client disconnected|voice.output|voice/output|voice/realtime|voice.session|voice.replay|session.resume|detached|resumed|resume_failed|voice/config|voice/transcribe|voice/synthesize|ERROR|Traceback" | tail -160'
 ```
 
 Pass criteria:

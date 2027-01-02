@@ -18,7 +18,7 @@ Relay, and pairing Relay never replaces the upstream connection.
 Phone (WS)       → Hermes dashboard (:9119)    [gateway chat with live thinking]
 Phone (HTTP/SSE) → Hermes API Server (:8642)   [Direct API compatibility, sessions, runs]
 Phone (HTTP)     → Hermes dashboard (:9119)    [Manage + Voice + inbound files]
-Phone (WSS/HTTP) → Relay Server (:8767)        [Bridge Core, terminal, TUI, relay voice + media enhancements]
+Phone (WSS/HTTP) → Relay (in-process, Dashboard :9119 /api/plugins/hermes-relay) [Bridge Core, terminal, TUI, relay voice + media enhancements]
 ```
 
 Standard Chat remains on the Dashboard Gateway and asks for sign-in or retry

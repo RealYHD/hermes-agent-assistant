@@ -28,9 +28,10 @@ hermes pair --mode auto --prefer tailscale
 
 The recommended Tailscale stack listens on dedicated HTTPS `:10443` and proxies the local
 Dashboard/Gateway on `:9119`, including the plugin's same-origin Relay
-transport. Port `8642` remains optional Direct API. The Relay process
-still listens internally on `:8767`, but direct serving of that port is legacy
-compatibility for already-paired clients and is not part of new QRs.
+transport. Port `8642` remains optional Direct API. There is no internal Relay listener:
+the relay runs in-process under `/api/plugins/hermes-relay`, and the legacy
+direct `:8767` publication is retired — `install.sh` revokes it and it never
+appears in new QRs.
 
 The helper advertises the detected `https://host.ts.net:10443` origin without local `:9119`;
 the phone must use the actual tailnet listener, not the proxy's local target.
@@ -194,8 +195,8 @@ Normal connection and route fields use the **Dashboard/Gateway** address. On
 LAN that is commonly local `:9119`; recommended Tailscale uses the external
 dedicated HTTPS `:10443` listener that proxies local `:9119`. Relay rides the selected
 Dashboard origin under the plugin transport path. Advanced endpoint settings
-expose optional Direct API (`8642`). Direct Relay (`8767`) is legacy-only; do
-not substitute it for a Dashboard or API address. The editor previews every
+expose optional Direct API (`8642`). Direct Relay (`8767`) is retired — there
+is no such port anymore; do not substitute it for a Dashboard or API address. The editor previews every
 resolved surface before saving.
 
 Pick the scheme by how the server is reached:
@@ -262,7 +263,8 @@ optional capabilities you use:
 
 - Dashboard/Gateway: `https://...` to local `127.0.0.1:9119`
 - Relay: the Dashboard origin's `/api/plugins/hermes-relay/transport` base,
-  which derives `/ws` and `/health` and proxies internally to `127.0.0.1:8767`
+  which derives `/ws` and `/health` — the relay handles both in-process, with
+  no internal port in between
 - Optional Direct API: `https://...` to local `127.0.0.1:8642`
 
 Plain `ws://` and `http://` are acceptable only on a LAN or VPN you trust. The app requires explicit plain-transport consent before it uses those routes. Do not expose plain relay or API ports to the open internet.

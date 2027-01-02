@@ -5,16 +5,20 @@
 #   curl -fsSL https://raw.githubusercontent.com/Codename-11/hermes-relay/main/install.sh | bash
 #
 # Two ways to install:
-#   - FULL RELAY (this script): sets up the WSS relay server, systemd user
-#     unit, editable pip install, shell shims, skills dir, and the optional
-#     compatibility bootstrap — everything needed for terminal, bridge/phone
-#     control, relay voice, desktop tooling, and remote access.
+#   - FULL RELAY (this script): sets up the editable pip install, shell
+#     shims, skills dir, and the optional compatibility bootstrap —
+#     everything needed for terminal, bridge/phone control, relay voice,
+#     desktop tooling, and remote access. The relay itself runs
+#     in-process under the Hermes webapp host at
+#     /api/plugins/hermes-relay/ (there is no standalone :8767 server);
+#     legacy standalone-lane artifacts (systemd unit, Tailscale :8767
+#     publication) are cleaned up here, never created.
 #   - TOOLS-ONLY (native): `hermes plugins install Codename-11/hermes-relay/plugin`
 #     uses hermes-agent's built-in plugin installer to discover + enable the
 #     android_*/desktop_* tools and prompt for optional voice-provider keys
 #     (declared in plugin/plugin.yaml `requires_env`). The `/plugin` subdir is
 #     required because the manifest lives there, not at the repo root. This path
-#     does NOT install the relay server, systemd unit, pip-editable, shims, or
+#     does NOT install the pip-editable package, shims, skills dir, or the
 #     bootstrap — use it when you only want the agent-side tools.
 #
 # Installs:
@@ -50,11 +54,12 @@
 #      script-friendly older-build fallbacks. The update shim is just a
 #      discoverable name for "re-run the canonical curl-pipe installer" —
 #      convenience UX, not a separate code path.
-#   6. A systemd user unit at ~/.config/systemd/user/hermes-relay.service
-#      (optional — only on hosts with a systemd user session; skipped on
-#      macOS, WSL-without-systemd, bare chroots, etc.). When installed,
-#      the relay auto-starts on login, restarts on failure, and picks up
-#      API keys from ~/.hermes/.env via the Python-side env bootstrap.
+#   6. Cleanup of the retired standalone relay lane: any existing systemd
+#      user unit at ~/.config/systemd/user/hermes-relay.service is stopped,
+#      disabled and removed (macOS, WSL-without-systemd, bare chroots, etc.
+#      simply skip), and (step 7) any legacy `tailscale serve` publication
+#      of :8767 is revoked. The relay is served in-process by the Hermes
+#      webapp host under /api/plugins/hermes-relay/ instead.
 #
 # Updates:
 #   cd ~/.hermes/hermes-relay && git pull
@@ -196,7 +201,10 @@ RELAY_SHIM_PATH="$HOME/.local/bin/hermes-relay"
 UPDATE_SHIM_PATH="$HOME/.local/bin/hermes-relay-update"
 TS_SHIM_PATH="$HOME/.local/bin/hermes-relay-tailscale"
 SYSTEMD_USER_DIR="$HOME/.config/systemd/user"
-SERVICE_SRC="$RELAY_HOME/relay_server/hermes-relay.service"
+# The standalone relay unit is retired — the relay runs in-process under the
+# webapp host. SERVICE_DST is kept only so re-runs can clean up units that
+# older installs dropped in place; the template source went away with
+# relay_server/.
 SERVICE_DST="$SYSTEMD_USER_DIR/hermes-relay.service"
 
 # ── TUI: colors + symbols (TTY-aware) ──────────────────────────────────────
@@ -740,8 +748,8 @@ cat > "$TS_SHIM_PATH" <<SHIM
 #   hermes-relay-tailscale enable [--dashboard-listener-port 10443] [--dashboard-target-port 9119] [--api-port 8642] [--no-api]
 #   hermes-relay-tailscale disable [--dashboard-listener-port 10443] [--dashboard-target-port 9119] [--api-port 8642] [--no-api]
 #   hermes-relay-tailscale enable --dashboard-listener-port 443  # advanced override; only when :443 is free
-#   hermes-relay-tailscale enable --port 8767   # explicit legacy/direct Relay
-#   hermes-relay-tailscale disable --port 8767  # explicit legacy/direct Relay
+#   hermes-relay-tailscale disable --port 8767  # revoke a retired legacy/direct :8767 publication
+#                                                # (the enable-side --port 8767 publication is gone)
 #
 # Override the venv python path with \$HERMES_VENV_PY if needed. When unset,
 # the install-time detected interpreter is tried first, then classic + uv layouts.
@@ -765,92 +773,70 @@ SHIM
 chmod +x "$TS_SHIM_PATH"
 ok "Installed $TS_SHIM_PATH"
 
-# ── 6/7  Install systemd user service (optional) ───────────────────────────
+# ── 6/7  Retire the standalone relay systemd unit (cleanup) ────────────────
+# Option A — the relay is served in-process by the Hermes webapp host under
+# /api/plugins/hermes-relay/, so there is no standalone :8767 server for a
+# unit to run and this step no longer installs one. Older installs already
+# have the unit: stop + disable it and remove the unit file so host service
+# managers (and anything still probing :8767) converge on the in-process
+# surface.
+#
 # Idempotent: safe to re-run. Skipped gracefully on hosts without a systemd
 # user session (macOS, bare chroots, WSL without systemd, containers, etc).
-# The relay still runs fine on those — users just start it manually or via
-# their preferred process supervisor.
-#
-# The unit has NO EnvironmentFile= — plugin/relay/_env_bootstrap.py loads
-# ~/.hermes/.env into os.environ on startup, mirroring how the gateway
-# handles API keys. Any future `systemctl --user restart hermes-relay`
-# picks up fresh values from .env automatically.
-step 6 7 "Installing systemd user service"
+# A manually-launched relay is reported, never killed — we don't race the
+# user's own processes (same policy the old install path used).
+step 6 7 "Retiring the standalone relay service (cleanup)"
 
 if [ -n "${HERMES_RELAY_NO_SYSTEMD:-}" ]; then
     info "  HERMES_RELAY_NO_SYSTEMD set — skipping"
 elif ! command -v systemctl >/dev/null 2>&1; then
-    info "  systemctl not found — skipping (run manually: $VENV_PY -m plugin.relay --no-ssl)"
+    info "  systemctl not found — nothing to clean up"
 elif ! systemctl --user show-environment >/dev/null 2>&1; then
     info "  systemd user session not available — skipping"
-    info "  Run manually: $VENV_PY -m plugin.relay --no-ssl"
-elif [ ! -f "$SERVICE_SRC" ]; then
-    info "  Service template not found at $SERVICE_SRC — skipping"
 else
-    mkdir -p "$SYSTEMD_USER_DIR"
-    # The committed template hardcodes the classic %h/.hermes/hermes-agent/venv
-    # layout. Rewrite that prefix to the venv we actually detected (uv-managed
-    # .venv, a HERMES_VENV_PY override, etc.) so ExecStart / PATH / VIRTUAL_ENV
-    # point at a real interpreter instead of dying with 203/EXEC on non-classic
-    # hosts. $VENV_PY is ".../<venv>/bin/python"; strip "/bin/python" for the dir.
-    # A `|` delimiter avoids clashing with the `/` path separators. We assume the
-    # venv path has no sed metacharacters (& | \) — true for the standard
-    # ~/.hermes/hermes-agent/{venv,.venv} layouts and any sane HERMES_VENV_PY.
-    _venv_bin_dir="${VENV_PY%/*}"           # .../<venv>/bin
-    _venv_root_dir="${_venv_bin_dir%/*}"    # .../<venv>
-    sed "s|%h/.hermes/hermes-agent/venv|$_venv_root_dir|g" "$SERVICE_SRC" > "$SERVICE_DST"
-    ok "Wrote $SERVICE_DST (venv → $_venv_root_dir)"
-
-    systemctl --user daemon-reload >/dev/null 2>&1 || true
-
-    # If a nohup-launched relay is holding :8767, stop+disable will fail
-    # to bind on start. Warn the user to kill it first rather than racing
-    # the installer against their manual process.
-    if pgrep -f "python -m plugin.relay" >/dev/null 2>&1 && \
-       ! systemctl --user is-active hermes-relay.service >/dev/null 2>&1; then
-        info "  A manual 'python -m plugin.relay' is already running."
-        info "  Stop it first:  pkill -f 'python -m plugin.relay'"
-        info "  Then:           systemctl --user enable --now hermes-relay.service"
-    else
-        # Was the service already running? If yes we MUST `restart` it
-        # explicitly — `enable --now` is a no-op on already-active services
-        # and the editable-install code refresh would never reach the live
-        # process. (Spent way too long debugging this on hermes-host
-        # 2026-04-12 — every install.sh run looked successful but the live
-        # relay kept serving stale code from before the last git pull.)
-        if systemctl --user is-active hermes-relay.service >/dev/null 2>&1; then
-            ( systemctl --user restart hermes-relay.service >/dev/null 2>&1 ) &
-            if spin $! "Restarting hermes-relay (already active — picking up new code)"; then
-                ok "hermes-relay restarted — new code is live"
-            else
-                warn "Could not restart hermes-relay automatically"
-                info "Check:  journalctl --user -u hermes-relay -n 30 --no-pager"
-            fi
-        elif systemctl --user enable --now hermes-relay.service >/dev/null 2>&1; then
-            ok "Enabled + started hermes-relay.service"
-            # Give aiohttp a second to bind before checking state.
-            sleep 1
-            if systemctl --user is-active hermes-relay.service >/dev/null 2>&1; then
-                ok "hermes-relay is running"
-            else
-                warn "hermes-relay failed to start"
-                info "Check:  journalctl --user -u hermes-relay -n 30 --no-pager"
-            fi
-        else
-            warn "Could not enable hermes-relay.service"
-            info "Check:  systemctl --user status hermes-relay.service"
-        fi
+    _unit_present=""
+    if [ -f "$SERVICE_DST" ]; then
+        _unit_present=1
+    elif systemctl --user list-unit-files hermes-relay.service 2>/dev/null \
+         | grep -q hermes-relay.service; then
+        _unit_present=1
     fi
 
-    info "  Linger tip: 'loginctl enable-linger $USER' keeps it running after logout"
+    if [ -n "$_unit_present" ]; then
+        if systemctl --user is-active hermes-relay.service >/dev/null 2>&1; then
+            systemctl --user disable --now hermes-relay.service >/dev/null 2>&1 || true
+            ok "Stopped + disabled hermes-relay.service"
+        else
+            systemctl --user disable hermes-relay.service >/dev/null 2>&1 || true
+            info "  hermes-relay.service was not active — disabled"
+        fi
+        if [ -f "$SERVICE_DST" ]; then
+            rm -f "$SERVICE_DST"
+            systemctl --user daemon-reload >/dev/null 2>&1 || true
+            ok "Removed $SERVICE_DST"
+        fi
+        systemctl --user reset-failed hermes-relay.service >/dev/null 2>&1 || true
+        ok "Standalone relay unit retired — relay now runs in-process under the webapp host"
+    else
+        info "  no hermes-relay.service installed — nothing to remove"
+    fi
+
+    if pgrep -f "python -m plugin.relay" >/dev/null 2>&1; then
+        info "  A manual 'python -m plugin.relay' is still running."
+        info "  Stop it when convenient:  pkill -f 'python -m plugin.relay'"
+    fi
 fi
 
 # ── 7/7  Offer (don't force) Tailscale serve enablement ───────────────────
-# ADR 25 — first-class Tailscale helper. The relay stays loopback-bound on
-# :8767 while the recommended Tailscale ingress listens on HTTPS :10443 and
-# proxies local Dashboard :9119; Relay rides Dashboard's same-origin plugin
-# transport. The optional Hermes API server may also be published on :8642
-# for headless compatibility.
+# ADR 25 — first-class Tailscale helper. The relay runs in-process under the
+# webapp host, so it is published together with the Dashboard: the
+# recommended Tailscale ingress listens on HTTPS :10443 and proxies local
+# Dashboard :9119; Relay rides Dashboard's same-origin plugin transport
+# (/api/plugins/hermes-relay/transport). The optional Hermes API server may
+# also be published on :8642 for headless compatibility. The legacy
+# direct-Relay :8767 publication is retired below — cleanup only: older
+# installs may still have it published and paired clients may still depend
+# on that URL, so we revoke it rather than ever re-creating it.
 # `tailscale serve` terminates TLS + identity for the tailnet. This step is
 # fully optional:
 #
@@ -867,6 +853,18 @@ fi
 # capability probe lives in plugin/relay/tailscale.py::canonical_upstream_present.
 if command -v tailscale >/dev/null 2>&1; then
     step 7 7 "Optional — publish Dashboard over Tailscale"
+
+    # Retire any legacy `tailscale serve --https=8767` left behind by older
+    # installs. The enable-side publication of :8767 is gone with the
+    # standalone lane; the disable/cleanup path stays supported forever
+    # (`hermes-relay-tailscale disable --port 8767`). Best-effort: "nothing
+    # to revoke" and a sulking daemon are both normal, non-fatal outcomes.
+    if "$VENV_PY" -m plugin.relay.tailscale_cli disable --port 8767 >/dev/null 2>&1; then
+        ok "Revoked legacy tailscale serve :8767 publication (if any)"
+    else
+        info "  No legacy tailscale serve :8767 publication to revoke (or tailscale unavailable)"
+    fi
+
     if [ -n "${TS_DECLINE:-}" ]; then
         info "  TS_DECLINE=1 set — skipping Tailscale serve offer"
     else
@@ -899,11 +897,11 @@ if command -v tailscale >/dev/null 2>&1; then
                 info "  Check:  ${C_BOLD}hermes-relay-tailscale status${C_RESET}"
                 info "  Revoke: ${C_BOLD}hermes-relay-tailscale disable${C_RESET}"
             else
-                warn "tailscale serve command failed — relay still reachable on loopback"
+                warn "tailscale serve command failed — Dashboard still reachable on loopback"
                 info "  Retry manually: ${C_BOLD}hermes-relay-tailscale enable${C_RESET}"
             fi
         elif [ -z "${TS_AUTO:-}" ] && [ -t 0 ] && [ "${CI:-}" != "true" ]; then
-            info "  Declined — relay stays loopback-only."
+            info "  Declined — nothing published; Dashboard + relay stay local."
             info "  Enable later with: ${C_BOLD}hermes-relay-tailscale enable${C_RESET}"
         fi
     fi
@@ -973,7 +971,7 @@ printf "\n"
 printf "  ${C_BOLD}${C_CYAN}Remote access${C_RESET}\n"
 printf "    ${C_DIM}%s${C_RESET} ${C_BOLD}hermes-relay-tailscale enable${C_RESET}   ${C_DIM}# HTTPS :10443 → Dashboard :9119 + optional API :8642${C_RESET}\n" "$SYM_INFO"
 printf "    ${C_DIM}%s${C_RESET} ${C_BOLD}hermes-relay-tailscale enable --dashboard-listener-port 443${C_RESET} ${C_DIM}# advanced override; only if :443 is free${C_RESET}\n" "$SYM_INFO"
-printf "    ${C_DIM}%s${C_RESET} ${C_BOLD}hermes-relay-tailscale enable --port 8767${C_RESET} ${C_DIM}# legacy/direct Relay only${C_RESET}\n" "$SYM_INFO"
+printf "    ${C_DIM}%s${C_RESET} ${C_BOLD}hermes-relay-tailscale disable --port 8767${C_RESET} ${C_DIM}# revoke a retired legacy :8767 publication${C_RESET}\n" "$SYM_INFO"
 printf "    ${C_DIM}%s${C_RESET} ${C_BOLD}hermes-relay-tailscale status${C_RESET}   ${C_DIM}# show served Tailscale ports${C_RESET}\n" "$SYM_INFO"
 printf "\n"
 printf "  ${C_BOLD}${C_CYAN}Self-setup / troubleshoot${C_RESET}\n"
@@ -983,10 +981,10 @@ printf "  ${C_BOLD}${C_CYAN}Update later${C_RESET} ${C_DIM}(idempotent — pick 
 printf "    ${C_DIM}%s${C_RESET} ${C_BOLD}hermes-relay-update${C_RESET}             ${C_DIM}# shortest path${C_RESET}\n" "$SYM_INFO"
 printf "    ${C_DIM}%s${C_RESET} ${C_BOLD}curl -fsSL https://raw.githubusercontent.com/Codename-11/hermes-relay/main/install.sh | bash${C_RESET}\n" "$SYM_INFO"
 printf "\n"
-printf "  ${C_BOLD}${C_CYAN}Manage the relay service${C_RESET}\n"
-printf "    ${C_DIM}%s${C_RESET} ${C_BOLD}systemctl --user status hermes-relay${C_RESET}\n" "$SYM_INFO"
-printf "    ${C_DIM}%s${C_RESET} ${C_BOLD}systemctl --user restart hermes-relay${C_RESET}\n" "$SYM_INFO"
-printf "    ${C_DIM}%s${C_RESET} ${C_BOLD}journalctl --user -u hermes-relay -f${C_RESET}\n" "$SYM_INFO"
+printf "  ${C_BOLD}${C_CYAN}Relay health + logs ${C_DIM}(in-process — served by the webapp host)${C_RESET}\n"
+printf "    ${C_DIM}%s${C_RESET} ${C_BOLD}curl -fsS http://127.0.0.1:9119/api/plugins/hermes-relay/transport/health${C_RESET}\n" "$SYM_INFO"
+printf "    ${C_DIM}%s${C_RESET} ${C_DIM}401? add -H \"X-Hermes-Session-Token: \$HERMES_DASHBOARD_SESSION_TOKEN\" on hosts that provision it${C_RESET}\n" "$SYM_INFO"
+printf "    ${C_DIM}%s${C_RESET} ${C_BOLD}journalctl --user -u hermes-dashboard -f${C_RESET} ${C_DIM}# relay logs run inside the Dashboard process${C_RESET}\n" "$SYM_INFO"
 printf "\n"
 printf "  ${C_BOLD}${C_CYAN}Uninstall${C_RESET}\n"
 printf "    ${C_DIM}%s${C_RESET} ${C_BOLD}bash $RELAY_HOME/uninstall.sh${C_RESET}\n" "$SYM_INFO"

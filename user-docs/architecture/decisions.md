@@ -38,9 +38,15 @@ If one channel floods (e.g., terminal output), it could delay others. Mitigated 
 
 ---
 
-## ADR-3: Unified Relay Server as Separate Service
+## ADR-3: Unified Relay Server as Separate Service — superseded
 
 **Decision:** One Python relay service on port 8767 hosts chat (terminal), bridge, voice, and notifications channels. It runs alongside — not inside — the Hermes gateway.
+
+**Superseded:** the relay no longer runs as a separate service. It runs
+in-process inside the Hermes webapp host, which mounts its router at
+`/api/plugins/hermes-relay` — no standalone `:8767` listener, no
+`hermes-relay.service` unit, no `hermes relay start`. The original rationale
+below is kept for history.
 
 ### Rationale
 
@@ -82,7 +88,7 @@ Chat was originally proxied through the relay server, which converted SSE respon
 Phone (WS)       → Hermes dashboard (:9119)    [gateway chat]
 Phone (HTTP/SSE) → Hermes API Server (:8642)   [Direct API chat]
 Phone (HTTP)     → Hermes dashboard (:9119)    [Manage + Vanilla Hermes voice]
-Phone (HTTP/WSS) → Relay Server   (:8767)      [relay voice, terminal, bridge, notifications]
+Phone (HTTP/WSS) → Relay (in-process, Dashboard :9119 /api/plugins/hermes-relay) [relay voice, terminal, bridge, notifications]
 ```
 
 Direct API auth uses a Bearer token (`API_SERVER_KEY`) when the optional

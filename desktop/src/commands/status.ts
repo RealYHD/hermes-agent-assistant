@@ -70,7 +70,7 @@ export async function statusCommand(args: ParsedArgs): Promise<number> {
 
   if (entries.length === 0) {
     process.stdout.write(
-      t.muted('No paired relays. Run `hermes-relay pair --remote ws://host:port` to pair.') + '\n'
+      t.muted('No paired relays. Run `hermes-relay pair --remote wss://dashboard.example/api/plugins/hermes-relay/transport` to pair.') + '\n'
     )
     return 0
   }

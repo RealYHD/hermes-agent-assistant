@@ -1,23 +1,25 @@
 #!/usr/bin/env bash
 # scripts/bridge-smoke.sh — end-to-end smoke test for the hermes-relay bridge channel.
 #
-# Curls every documented bridge HTTP route via the unified relay (default
-# localhost:8767) to verify the round-trip relay → WSS → phone → handler →
-# response works after a code change or relay restart. Catches the silent-drop
-# class of regression where Python registers a route but the Kotlin dispatcher's
+# Curls every documented bridge HTTP route via the Dashboard transport facade
+# (default http://127.0.0.1:9119/api/plugins/hermes-relay/transport — the relay
+# runs in-process under the webapp host; the standalone :8767 listener is
+# retired) to verify the round-trip relay → WSS → phone → handler → response
+# works after a code change or relay restart. Catches the silent-drop class of
+# regression where Python registers a route but the Kotlin dispatcher's
 # `when (path)` block has no branch for it (the v0.3.0 → v0.4.0 /open_app gap
 # was the motivating case).
 #
-# Run from hermes-host (the box where ~/.hermes/.env lives and the relay binds
-# localhost:8767). Reads the bearer token from .env by default — same ergonomic
-# as the Python tools.
+# Run from hermes-host (the box where ~/.hermes/.env lives and the Dashboard
+# binds loopback :9119). Reads the paired session token from .env by default;
+# it rides X-Hermes-Relay-Session — same ergonomic as the Python tools.
 #
 # Usage:
 #   scripts/bridge-smoke.sh                   # full suite (destructive ON)
 #   scripts/bridge-smoke.sh --no-destructive  # read-only paths only
 #   scripts/bridge-smoke.sh --pair ABCDEF     # register pairing code first
 #   scripts/bridge-smoke.sh --token <token>   # override .env token
-#   scripts/bridge-smoke.sh --relay http://localhost:8767  # override URL
+#   scripts/bridge-smoke.sh --relay http://127.0.0.1:8767  # direct-relay escape hatch
 #   scripts/bridge-smoke.sh --filter open_app # only run matching tests
 #   scripts/bridge-smoke.sh --quiet           # one line per result
 #
@@ -29,7 +31,13 @@
 set -uo pipefail
 
 # ── Defaults ──────────────────────────────────────────────────────────────────
-RELAY_URL="${ANDROID_BRIDGE_URL:-http://localhost:8767}"
+# The relay is served in-process by the webapp host: bridge routes ride the
+# Dashboard's same-origin plugin transport instead of the retired standalone
+# :8767 listener. HERMES_DASHBOARD_URL / DASHBOARD_URL (the same override pair
+# plugin/pair.py honors) repoints the facade; --relay targets a direct relay
+# endpoint as the escape hatch.
+DASHBOARD_BASE="${HERMES_DASHBOARD_URL:-${DASHBOARD_URL:-http://127.0.0.1:9119}}"
+RELAY_URL="${DASHBOARD_BASE%/}/api/plugins/hermes-relay/transport"
 TOKEN=""
 DESTRUCTIVE=1
 PAIR_CODE=""
@@ -61,7 +69,7 @@ while [[ $# -gt 0 ]]; do
         --filter)         FILTER="${2:?--filter needs a pattern}"; shift 2 ;;
         --quiet|-q)       QUIET=1; shift ;;
         -h|--help)
-            sed -n '3,28p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '3,30p' "$0" | sed 's/^# \{0,1\}//'
             exit 0 ;;
         *)
             printf "%sunknown arg:%s %s\n" "$RED" "$NC" "$1" >&2
@@ -70,10 +78,35 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-# ── Load token from ~/.hermes/.env if not provided ────────────────────────────
+# Normalize so ${RELAY_URL}/health and friends compose cleanly whether the
+# default facade, an env override, or --relay supplied the base.
+RELAY_URL="${RELAY_URL%/}"
+
+# True when RELAY_URL is the Dashboard transport facade (vs a direct relay).
+# The facade authenticates with X-Hermes-Relay-Session; a direct relay keeps
+# the classic loopback Authorization: Bearer.
+in_transport() { [[ "$RELAY_URL" == */api/plugins/hermes-relay/transport ]]; }
+
+# ── Load the paired session token from ~/.hermes/.env if not provided ────────
+# ANDROID_BRIDGE_TOKEN is the relay session token host tools authenticate with;
+# the transport facade wants that same value in X-Hermes-Relay-Session.
 if [[ -z "$TOKEN" && -f "$HOME/.hermes/.env" ]]; then
     TOKEN=$(grep -E '^ANDROID_BRIDGE_TOKEN=' "$HOME/.hermes/.env" \
         | head -1 | cut -d= -f2- | tr -d '"' | tr -d "'")
+fi
+
+# ── Dashboard session token (host auth for /api/plugins/*) ───────────────────
+# The transport facade sits behind the dashboard auth gate. Hosts that
+# provision HERMES_DASHBOARD_SESSION_TOKEN (env or .env, plain or the
+# upstream file: prefix) authenticate through the loopback gate with the
+# X-Hermes-Session-Token header; without it every facade route answers 401.
+DASH_TOKEN="${HERMES_DASHBOARD_SESSION_TOKEN:-}"
+if [[ -z "$DASH_TOKEN" && -f "$HOME/.hermes/.env" ]]; then
+    DASH_TOKEN=$(grep -E '^HERMES_DASHBOARD_SESSION_TOKEN=' "$HOME/.hermes/.env" \
+        | head -1 | cut -d= -f2- | tr -d '"' | tr -d "'")
+fi
+if [[ "$DASH_TOKEN" == file:* ]]; then
+    DASH_TOKEN="$(cat "${DASH_TOKEN#file:}" 2>/dev/null | tr -d '\r\n' || true)"
 fi
 
 # ── Counters ──────────────────────────────────────────────────────────────────
@@ -97,7 +130,16 @@ now_ms() {
 curl_path() {
     local method="$1" path="$2" body="${3:-}"
     local args=(-sS -o "$BODY_FILE" -w '%{http_code}' --max-time 10)
-    [[ -n "$TOKEN" ]] && args+=(-H "Authorization: Bearer $TOKEN")
+    if [[ -n "$DASH_TOKEN" ]]; then
+        args+=(-H "X-Hermes-Session-Token: $DASH_TOKEN")
+    fi
+    if [[ -n "$TOKEN" ]]; then
+        if in_transport; then
+            args+=(-H "X-Hermes-Relay-Session: $TOKEN")
+        else
+            args+=(-H "Authorization: Bearer $TOKEN")
+        fi
+    fi
     if [[ "$method" == "POST" ]]; then
         # Body default — DO NOT use `${body:-{}}` here. Bash parses that as
         # `${body:-{}` (closing the parameter expansion at the first `}`)
@@ -156,9 +198,18 @@ run() {
 if [[ -n "$PAIR_CODE" ]]; then
     printf "\n%sRegistering pairing code%s %s\n" "$BOLD" "$NC" "$PAIR_CODE"
     hr
-    pair_resp=$(curl -sS -o "$BODY_FILE" -w '%{http_code}' --max-time 5 \
-        -X POST -H 'Content-Type: application/json' \
-        -d "{\"code\":\"$PAIR_CODE\",\"device_name\":\"smoke-test\"}" \
+    pair_args=(-sS -o "$BODY_FILE" -w '%{http_code}' --max-time 5 \
+        -X POST -H 'Content-Type: application/json')
+    if [[ -n "$DASH_TOKEN" ]]; then
+        pair_args+=(-H "X-Hermes-Session-Token: $DASH_TOKEN")
+    fi
+    # Through the facade this admin route needs a session header; a direct
+    # relay endpoint keeps the original loopback-exempt, header-less call.
+    if in_transport && [[ -n "$TOKEN" ]]; then
+        pair_args+=(-H "X-Hermes-Relay-Session: $TOKEN")
+    fi
+    pair_args+=(-d "{\"code\":\"$PAIR_CODE\",\"device_name\":\"smoke-test\"}")
+    pair_resp=$(curl "${pair_args[@]}" \
         "${RELAY_URL}/pairing/register" 2>/dev/null || true)
     if [[ "$pair_resp" == "200" ]]; then
         printf "  %s✓%s code registered (rate-limit blocks cleared)\n" "$GREEN" "$NC"
@@ -175,18 +226,25 @@ printf "\n%sPreflight%s  relay=%s  destructive=%s\n" \
     "$BOLD" "$NC" "$RELAY_URL" "$DESTRUCTIVE"
 hr
 
-health_code=$(curl -sS -o "$BODY_FILE" -w '%{http_code}' --max-time 5 \
-    "${RELAY_URL}/health" 2>/dev/null || true)
+health_args=(-sS -o "$BODY_FILE" -w '%{http_code}' --max-time 5)
+if [[ -n "$DASH_TOKEN" ]]; then
+    health_args+=(-H "X-Hermes-Session-Token: $DASH_TOKEN")
+fi
+health_code=$(curl "${health_args[@]}" "${RELAY_URL}/health" 2>/dev/null || true)
 if [[ "$health_code" != "200" ]]; then
-    printf "  %s✗%s relay /health returned %s — is hermes-relay.service running?\n" \
+    printf "  %s✗%s relay /health returned %s — is the webapp host serving the relay?\n" \
         "$RED" "$NC" "$health_code"
-    printf "    %ssystemctl --user status hermes-relay%s\n" "$DIM" "$NC"
+    printf "    %scurl -fsS http://127.0.0.1:9119/api/health   # Dashboard liveness%s\n" "$DIM" "$NC"
+    printf "    %ssystemctl --user status hermes-dashboard%s\n" "$DIM" "$NC"
+    if [[ "$health_code" == "401" ]]; then
+        printf "    %s401 = dashboard auth gate — set HERMES_DASHBOARD_SESSION_TOKEN for probes%s\n" "$DIM" "$NC"
+    fi
     exit 2
 fi
 printf "  %s✓%s relay /health 200\n" "$GREEN" "$NC"
 
 if [[ -z "$TOKEN" ]]; then
-    printf "  %s✗%s no ANDROID_BRIDGE_TOKEN in ~/.hermes/.env and no --token given\n" \
+    printf "  %s✗%s no paired session token (ANDROID_BRIDGE_TOKEN) in ~/.hermes/.env and no --token given\n" \
         "$RED" "$NC"
     printf "    Pair the phone first via /hermes-relay-pair or hermes-pair.\n"
     exit 2

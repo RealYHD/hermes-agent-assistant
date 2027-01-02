@@ -66,9 +66,13 @@ def register(ctx):
         )
 
     # Register the in-session `/relay` slash command (status/devices/pair) and
-    # the `on_session_start` lifecycle hook. Both are self-guarded internally,
-    # and wrapped here too so a missing register_command/register_hook on an
-    # older hermes-agent build cannot block tool/CLI registration below.
+    # the lifecycle hooks. `hooks.register_hooks` also captures the ctx and
+    # arms the plugin-disable watcher that awaits `RelayCore.shutdown()` —
+    # with the standalone listener gone, that watcher is the relay's whole
+    # teardown path (the host has no plugin lifespan hook). Both are
+    # self-guarded internally, and wrapped here too so a missing
+    # register_command/register_hook on an older hermes-agent build cannot
+    # block tool/CLI registration below.
     try:
         from .slash import register_slash_commands
 
@@ -82,7 +86,7 @@ def register(ctx):
 
         register_hooks(ctx)
     except Exception:
-        # The lifecycle hook is best-effort; never block plugin load.
+        # The lifecycle hook/watcher is best-effort; never block plugin load.
         pass
 
     # Register the "phone" platform so the agent can proactively push to the
@@ -153,13 +157,14 @@ def register(ctx):
 
         ctx.register_cli_command(
             name="relay",
-            help="Run the Hermes Agent Assistant WSS server (terminal + bridge channels)",
+            help="Report the in-process relay (served by the webapp; no standalone listener)",
             setup_fn=register_relay_cli,
             handler_fn=relay_command,
             description=(
-                "Runs the embedded WSS relay server that the Hermes Agent Assistant Android "
-                "app connects to for the terminal and bridge channels. Chat still "
-                "goes direct to the Hermes API server."
+                "The relay now runs in-process inside the webapp/gateway process and is "
+                "served by the dashboard plugin's routes — there is no standalone WSS "
+                "server to start. Chat, terminal, bridge and voice channels reach paired "
+                "devices through the gateway-owned relay core."
             ),
         )
     except (AttributeError, ImportError):

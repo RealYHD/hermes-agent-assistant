@@ -36,6 +36,11 @@ SECURE_LINK_DESCRIPTION = (
     "Pinned TLS access to this host's Relay, API, and Dashboard services"
 )
 SECURE_LINK_CAPABILITIES = ("relay", "api", "dashboard")
+#: Option A: the relay's WebSocket under the webapp host's plugin prefix
+#: (``plugin/relay/routes.py`` mounts ``/transport/ws`` there; ``/ws`` and
+#: ``/`` are aliases of the same endpoint). The standalone ``:8767``
+#: listener this proxy used to target is retired.
+RELAY_TRANSPORT_WS_PATH = "/api/plugins/hermes-relay/transport/ws"
 MAX_PROXY_REQUEST_BYTES = 16 * 1024 * 1024
 MAX_PROXY_RESPONSE_BYTES = 64 * 1024 * 1024
 PROXY_HTTP_TOTAL_TIMEOUT_SECONDS = 15 * 60
@@ -660,9 +665,15 @@ def create_secure_proxy_app(server: "RelayServer") -> web.Application:
 
     async def relay_ws(request: web.Request) -> web.StreamResponse:
         # Fresh pairing has no session token until Relay receives the first
-        # system/auth frame. Upstream /ws exposes nothing before that mandatory
-        # auth gate, so proxying the upgrade is the secure bootstrap boundary.
-        upstream_url = f"http://127.0.0.1:{server.config.port}/ws"
+        # system/auth frame. The upstream exposes nothing before that
+        # mandatory auth gate, so proxying the upgrade is the secure
+        # bootstrap boundary. Option A: the relay runs in the webapp host —
+        # its WebSocket is the same-origin plugin transport route, not the
+        # retired standalone :8767 listener. The proxy secret/peer headers
+        # still ride along, so routes._resolve_peer marks this a trusted
+        # Secure Link hop and the route_credential flow in auth.ok keeps
+        # working (SPKI pinning and route credentials are unchanged).
+        upstream_url = f"{dashboard_base}{RELAY_TRANSPORT_WS_PATH}"
         return await _proxy_websocket(request, upstream_url, {
             "X-Hermes-Proxy-Secret": server.secure_proxy_internal_secret,
             "X-Hermes-Proxy-Peer": request.remote or "unknown",

@@ -17,8 +17,10 @@ import {
   type RelayEndpoint,
   apiUrl,
   isApiEndpointShape,
+  isDashboardRelayIngressUrl,
   isRelayEndpointShape,
 } from './endpoint.js'
+import { relayHealthUrl } from './relayHttp.js'
 import { describeTransportSecurity } from './transportSecurity.js'
 import https from 'node:https'
 import { certificateDerToPem, comparePins, extractSpkiSha256 } from './certPin.js'
@@ -402,48 +404,16 @@ function cacheKey(c: EndpointCandidate): string {
   return `${c.role}|${route}`
 }
 
-function relayHealthUrl(raw: string): string {
-  const parsed = new URL(raw)
-  parsed.protocol = parsed.protocol === 'wss:' ? 'https:' : 'http:'
-  const path = parsed.pathname.replace(/\/+$/, '')
-  parsed.pathname = path.endsWith('/ws') ? `${path.slice(0, -3)}/health` : `${path}/health`
-  parsed.search = ''
-  parsed.hash = ''
-  return parsed.toString()
-}
-
-const DASHBOARD_RELAY_INGRESS_PATH = '/api/plugins/hermes-relay/transport'
-
 /**
- * Dashboard Relay ingress requires a fresh Dashboard WebSocket ticket for
- * every dial. Desktop does not implement that authentication flow yet, so an
- * advertised ingress route must remain available for persistence and display
- * without becoming a selectable transport candidate.
+ * A Dashboard-ingress candidate is a first-class transport route: the
+ * desktop dials `<base>/ws` with the session ticket in
+ * `X-Hermes-Relay-Session`, so it is probeable and selectable like any
+ * other candidate. Kept as a predicate because reachability still has to
+ * probe its ticket-free `/health` route rather than the candidate's
+ * optional API-server health endpoint.
  */
 export function isDashboardRelayIngressCandidate(candidate: EndpointCandidate): boolean {
   return isDashboardRelayIngressUrl(candidate.relay.url)
-}
-
-export function isDashboardRelayIngressUrl(raw: string): boolean {
-  try {
-    const parsed = new URL(raw)
-    const path = parsed.pathname.replace(/\/+$/, '')
-    const marker = path.indexOf(DASHBOARD_RELAY_INGRESS_PATH)
-    if (marker < 0) return false
-    const markerEndsAt = marker + DASHBOARD_RELAY_INGRESS_PATH.length
-    return markerEndsAt === path.length || path[markerEndsAt] === '/'
-  } catch {
-    return false
-  }
-}
-
-export function assertDesktopCompatibleRelayUrl(raw: string): void {
-  if (isDashboardRelayIngressUrl(raw)) {
-    throw new Error(
-      'Desktop cannot use Dashboard Relay ingress until Dashboard WebSocket ticket support is available; ' +
-        'on the host run hermes pair --legacy-direct-relay and select a reachable direct Relay fallback',
-    )
-  }
 }
 
 interface CacheEntry {
@@ -542,9 +512,14 @@ export async function probeCandidate(
   }
   // The secure proxy has one pinned origin with isolated service namespaces.
   // Reachability remains anchored to its non-sensitive Relay health route.
+  // A Dashboard ingress likewise probes its own ticket-free `/health` route
+  // rather than the candidate's optional API-server health endpoint — that
+  // is the exact route every later request will ride.
   const url = isValidPinnedProxyCandidate(c)
     ? `${c.proxy!.url.replace(/\/+$/, '')}/relay/health`
-    : c.api ? `${apiUrl(c.api)}/health` : relayHealthUrl(c.relay.url)
+    : isDashboardRelayIngressUrl(c.relay.url) || !c.api
+      ? relayHealthUrl(c.relay.url)
+      : `${apiUrl(c.api)}/health`
   try {
     if (isValidPinnedProxyCandidate(c)) {
       const url = `${c.proxy!.url.replace(/\/+$/, '')}/relay/health`
@@ -612,20 +587,11 @@ export async function probeCandidatesByPriority(
 
   const total = candidates.length
   const indexOf = new Map<EndpointCandidate, number>(candidates.map((c, i) => [c, i + 1]))
-  const selectableCandidates = candidates.filter(candidate => !isDashboardRelayIngressCandidate(candidate))
-  if (selectableCandidates.length === 0) {
-    throw new Error(
-      'no Desktop-compatible endpoint candidates to probe — ' +
-        'Dashboard Relay ingress requires Dashboard WebSocket ticket support. ' +
-        'On the host run hermes pair --legacy-direct-relay, then use the full invite ' +
-        'or a deliberately reachable direct Relay WebSocket URL with its protocol and port',
-    )
-  }
   const now = Date.now()
   // Bucket by priority ascending. Sort after the groupBy so cache-hit
   // fast-path and the live race both see tiers in the same order.
   const groups = new Map<number, EndpointCandidate[]>()
-  for (const c of selectableCandidates) {
+  for (const c of candidates) {
     const bucket = groups.get(c.priority) ?? []
     bucket.push(c)
     groups.set(c.priority, bucket)

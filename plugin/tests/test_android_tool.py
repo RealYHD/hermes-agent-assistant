@@ -407,23 +407,29 @@ class TestSetup:
     @responses.activate
     def test_setup_saves_config(self, monkeypatch):
         """android_setup saves pairing code and sets env vars."""
-        # Mock the public IP detection
+        # Option A: the default bridge base is the webapp host's loopback
+        # plugin ingress — there is no standalone :8767 listener.
+        default_url = "http://127.0.0.1:9119/api/plugins/hermes-relay"
+        # Mock the public IP detection + the in-process relay health probe
         responses.add(responses.GET, "https://api.ipify.org", body="1.2.3.4")
+        responses.add(
+            responses.GET,
+            f"{default_url}/health",
+            json={"ok": True},
+            status=200,
+        )
         # android_relay won't be importable in test context, so setup returns error
         result = json.loads(android_setup("ABC123"))
         # Config should be saved regardless of relay import
         assert os.environ.get("ANDROID_BRIDGE_TOKEN") == "ABC123"
-        assert os.environ.get("ANDROID_BRIDGE_URL") == "http://127.0.0.1:8767"
+        assert os.environ.get("ANDROID_BRIDGE_URL") == default_url
         assert any(
-            call.request.url == "http://127.0.0.1:8767/health"
+            call.request.url == f"{default_url}/health"
             for call in responses.calls
         )
-        assert "ANDROID_BRIDGE_TOKEN=ABC123" in (
-            Path(os.environ["HERMES_HOME"]) / ".env"
-        ).read_text()
-        assert "ANDROID_BRIDGE_URL=http://127.0.0.1:8767" in (
-            Path(os.environ["HERMES_HOME"]) / ".env"
-        ).read_text()
+        env_text = (Path(os.environ["HERMES_HOME"]) / ".env").read_text()
+        assert "ANDROID_BRIDGE_TOKEN=ABC123" in env_text
+        assert f"ANDROID_BRIDGE_URL={default_url}" in env_text
 
     @responses.activate
     def test_setup_accepts_legacy_pairing_code_kwarg(self, monkeypatch):

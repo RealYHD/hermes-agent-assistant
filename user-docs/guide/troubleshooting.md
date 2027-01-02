@@ -51,7 +51,8 @@ If a Tailscale route fails its probe:
   tailnet HTTPS `:10443` and proxies local Dashboard `:9119` plus the
   same-origin Relay path. Open `https://<tailnet-host>:10443/api/health` from
   the phone. Old `:443`/`:9119` listeners are migration or explicit routes;
-  Direct API `:8642` is optional and direct Relay `:8767` is legacy-only.
+  Direct API `:8642` is optional; direct Relay `:8767` is retired — only its
+  cleanup path remains.
 
 ## Android Studio can't see a phone over Tailscale ADB
 

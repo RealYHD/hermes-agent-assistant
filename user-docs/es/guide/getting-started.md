@@ -87,7 +87,9 @@ El recorrido upstream sigue funcionando sin plugin. Relay se recomienda para
 Terminal/TUI, notificaciones, multimedia, herramientas de escritorio, voz
 mejorada, sesiones Relay y Device Control opcional. Los comandos canónicos son
 `hermes plugins install Codename-11/hermes-relay/plugin --enable`,
-`hermes relay doctor`, `hermes relay start --no-ssl` y `hermes pair`.
+`hermes relay doctor` y `hermes pair` (`hermes relay start` está retirado:
+Relay funciona dentro del proceso del webapp, bajo
+`/api/plugins/hermes-relay`).
 
 En el Web Dashboard, abre **Relay**, usa primero **Connect mobile app** y luego
 **Pair new device**, y escanea ambos QR con Android. Si no puedes usar QR,

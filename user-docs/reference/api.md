@@ -18,7 +18,7 @@ Use this page to choose the right contract before reaching for an endpoint.
     <code>Dashboard session + WS ticket</code>
   </a>
   <a class="contract-card contract-card--relay" href="./relay-api.html">
-    <span class="contract-card__eyebrow">OPTIONAL PLUGIN · :8767</span>
+    <span class="contract-card__eyebrow">OPTIONAL PLUGIN · /api/plugins/hermes-relay</span>
     <strong>Hermes Relay</strong>
     <span>Pairing, terminal, media enhancements, Relay voice, desktop tools and phone control.</span>
     <code>Relay session + per-channel grants</code>
@@ -38,7 +38,7 @@ session grant.
 |---|---|---|---|---|
 | API Server | Upstream Hermes | `http(s)://host:8642` | Required `API_SERVER_KEY` bearer when the API server is enabled | No |
 | Dashboard / Gateway | Upstream Hermes | `http(s)://host:9119` | Dashboard session; short-lived WS ticket for `/api/ws` | No |
-| Relay | Hermes-Relay plugin | `ws(s)://host:8767` and matching HTTP(S) origin | Pairing code, then Relay session token and grants | Yes |
+| Relay | Hermes-Relay plugin | Dashboard origin + `/api/plugins/hermes-relay/transport` (and the matching HTTP(S) origin) | Pairing code, then Relay session token and grants | Yes |
 | Compatibility hook | Hermes-Relay plugin, older hosts only | Injected into the API server | Same auth as the host API server | No, but non-upstream |
 
 ## Client routing contract

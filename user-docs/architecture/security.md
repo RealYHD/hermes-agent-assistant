@@ -40,8 +40,8 @@ The Hermes API bearer token is accepted only for `/voice/config`, `/voice/transc
 ## Relay Auth Flow
 
 1. Operator runs `hermes pair` (shell), `/hermes-relay-pair` (from any Hermes chat surface), or the compatibility `hermes-pair` shim on the Hermes host
-2. The pair command probes `localhost:RELAY_PORT/health`; if the relay is up, it mints a fresh 6-char code
-3. It pre-registers the code with the relay via the loopback-only `POST /pairing/register` endpoint
+2. The pair command probes `127.0.0.1:9119/api/plugins/hermes-relay/transport/health`; if the relay is up, it mints a fresh 6-char code
+3. It pre-registers the code with the relay via the loopback-only `POST /api/plugins/hermes-relay/pairing/register` endpoint
 4. The relay URL + code are embedded in the QR payload alongside the API server credentials
 5. Phone scans once, opens WSS, and sends the code in its first `system/auth` envelope
 6. Relay consumes the code and returns a session token

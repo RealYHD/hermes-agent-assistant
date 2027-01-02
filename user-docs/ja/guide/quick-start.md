@@ -45,10 +45,11 @@ Relay をインストールします。
 ```bash
 hermes plugins install Codename-11/hermes-relay/plugin --enable
 hermes relay doctor
-hermes relay start --no-ssl
 ```
 
-`--no-ssl` は信頼できる LAN または VPN でのみ使用してください。外出先からの
+Relay は webapp プロセス内で `/api/plugins/hermes-relay` として動作します。
+単体サーバーはなく、`hermes relay start` は廃止されました。インストール後は
+Dashboard（またはゲートウェイ）を再起動してください。外出先からの
 アクセスには [Tailscale を推奨します](/guide/remote-access)。
 
 その後、Web Dashboard で **Relay → Pair new device** を開き、**Settings →

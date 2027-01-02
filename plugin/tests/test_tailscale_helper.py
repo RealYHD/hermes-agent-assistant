@@ -191,19 +191,28 @@ class EnableDisableTests(unittest.TestCase):
         with patch("plugin.relay.tailscale.shutil.which", return_value="/usr/bin/tailscale"), \
              patch("plugin.relay.tailscale.subprocess.run",
                    return_value=_mk_completed(0, stdout="ok")) as mock_run:
-            result = tailscale.enable(port=8767)
+            # Option A default target: the dashboard port, never :8767.
+            result = tailscale.enable()
 
         self.assertTrue(result["ok"])
         self.assertEqual(
             result["command"],
-            ["tailscale", "serve", "--bg", "--https=8767", "http://127.0.0.1:8767"],
+            ["tailscale", "serve", "--bg", "--https=9119", "http://127.0.0.1:9119"],
         )
         # subprocess.run saw the same argv (positional arg 0).
         called_argv = mock_run.call_args.args[0]
         self.assertEqual(
             called_argv,
-            ["tailscale", "serve", "--bg", "--https=8767", "http://127.0.0.1:8767"],
+            ["tailscale", "serve", "--bg", "--https=9119", "http://127.0.0.1:9119"],
         )
+        # The retired direct-Relay publication is refused structurally.
+        with patch("plugin.relay.tailscale.shutil.which", return_value="/usr/bin/tailscale"), \
+             patch("plugin.relay.tailscale.subprocess.run") as mock_run:
+            retired = tailscale.enable(port=8767)
+        self.assertFalse(retired["ok"])
+        self.assertIn("retired", retired["message"])
+        self.assertIsNone(retired["command"])
+        mock_run.assert_not_called()
 
     def test_enable_with_custom_port_and_plain_http(self) -> None:
         with patch("plugin.relay.tailscale.shutil.which", return_value="/usr/bin/tailscale"), \
@@ -242,7 +251,8 @@ class EnableDisableTests(unittest.TestCase):
         with patch("plugin.relay.tailscale.shutil.which", return_value="/usr/bin/tailscale"), \
              patch("plugin.relay.tailscale.subprocess.run",
                    return_value=_mk_completed(1, stderr="permission denied")):
-            result = tailscale.enable(port=8767)
+            # Not :8767 — the retired port is refused before running the CLI.
+            result = tailscale.enable(port=9443)
         self.assertFalse(result["ok"])
         self.assertIn("permission denied", result["message"])
 

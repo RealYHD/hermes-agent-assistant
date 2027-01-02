@@ -27,8 +27,9 @@ function errMessage(err: unknown): string {
  */
 export function suggestedFix(err: unknown, ctx: HintContext = {}): string | null {
   const msg = errMessage(err).toLowerCase()
-  const url = ctx.url || 'ws://<host>:8767'
-  const remote = ctx.url ? `--remote ${ctx.url}` : '--remote ws://<host>:8767'
+  const FALLBACK_REMOTE = 'wss://dashboard.example/api/plugins/hermes-relay/transport'
+  const url = ctx.url || FALLBACK_REMOTE
+  const remote = ctx.url ? `--remote ${ctx.url}` : `--remote ${FALLBACK_REMOTE}`
 
   if (/consent|tools? (are )?disabled|--no-tools|not consented/.test(msg)) {
     return `Desktop tools need consent. Run: hermes-relay pair ${remote} --grant-tools`
@@ -46,7 +47,7 @@ export function suggestedFix(err: unknown, ctx: HintContext = {}): string | null
     return `Nothing is listening at ${url}. Is the relay running on the host?`
   }
   if (/enotfound|getaddrinfo|eai_again/.test(msg)) {
-    return `Host not found. Check the URL includes the port, e.g. ws://host:8767`
+    return `Host not found. Check the URL, e.g. wss://dashboard.example/api/plugins/hermes-relay/transport`
   }
   if (/etimedout|timed out|timeout|ehostunreach|enetunreach/.test(msg)) {
     return `Timed out reaching the relay. Check the network/Tailscale, or try another endpoint with --remote.`

@@ -16,7 +16,8 @@ import { certificateDerToPem, comparePins, extractSpkiSha256, isSecureUrl, peerC
 import type { GatewayEvent } from '../gatewayTypes.js'
 import { CircularBuffer } from '../lib/circularBuffer.js'
 import { getSession, saveSession } from '../remoteSessions.js'
-import { assertDesktopCompatibleRelayUrl } from '../pairingQr.js'
+import { isDashboardRelayIngressUrl } from '../endpoint.js'
+import { relayWebSocketUrl } from '../relayHttp.js'
 import { installWindowsSystemCaTrust } from '../windowsSystemCa.js'
 
 import type { Transport } from './Transport.js'
@@ -259,9 +260,16 @@ export class RelayTransport extends EventEmitter implements Transport {
 
   constructor(cfg: RelayTransportConfig) {
     super()
-    assertDesktopCompatibleRelayUrl(cfg.url)
     this.setMaxListeners(0)
-    this.cfg = cfg
+    // The Dashboard ingress publishes a bare `…/transport` base but serves
+    // the socket at `…/transport/ws`, and it scopes the Relay session in the
+    // `X-Hermes-Relay-Session` upgrade header. Derive both here so every
+    // construction site (pair, chat, shell, tools, voice, daemon) gets the
+    // ingress shape without repeating the check. Callers that pass
+    // `sessionHeader` explicitly — the native secure-proxy route — keep it.
+    this.cfg = isDashboardRelayIngressUrl(cfg.url)
+      ? { ...cfg, sessionHeader: cfg.sessionHeader ?? true }
+      : cfg
     this.wsFactory = cfg.wsFactory ?? defaultWSFactory
     this.sessionToken = cfg.sessionToken ?? null
   }
@@ -393,7 +401,7 @@ export class RelayTransport extends EventEmitter implements Transport {
     try {
       const token = this.sessionToken ?? this.cfg.sessionToken
       ws = this.wsFactory(
-        this.cfg.url,
+        relayWebSocketUrl(this.cfg.url),
         this.cfg.sessionHeader && token ? { 'X-Hermes-Relay-Session': token } : undefined,
         this.pinnedCertificatePem
       )

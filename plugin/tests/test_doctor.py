@@ -67,9 +67,11 @@ class DoctorTests(unittest.TestCase):
             report["standard"]["dashboard"]["ws_ticket"]["url"],
             "http://dash.example:9119/api/auth/ws-ticket",
         )
+        # Option A: relay health rides the dashboard origin under the
+        # plugin prefix — there is no standalone :8767 listener.
         self.assertEqual(
             report["relay"]["info"]["url"],
-            "http://127.0.0.1:9999/relay/info",
+            "http://dash.example:9119/api/plugins/hermes-relay/health",
         )
         self.assertFalse(report["bootstrap"]["installed"])
 

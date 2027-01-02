@@ -34,10 +34,9 @@ Hermes-Relay は、[Hermes Agent](https://github.com/NousResearch/hermes-agent)
    ```bash
    hermes plugins install Codename-11/hermes-relay/plugin --enable
    hermes relay doctor
-   hermes relay start --no-ssl
    ```
 
-   `--no-ssl` は信頼できる LAN または VPN 内でのみ使用してください。その後、Dashboard の **Relay → Pair new device** からペアリングします。
+   Relay は webapp プロセス内の `/api/plugins/hermes-relay` で動作します。単体サーバーはなく、`hermes relay start` は廃止されました。その後、Dashboard の **Relay → Pair new device** からペアリングします。
 
 ## 詳細
 

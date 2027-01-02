@@ -39,15 +39,20 @@ Tools registered:
   - android_send_mms          open MMS compose/share handoff with attachments
 """
 
+import contextlib
 import json
+import logging
 import mimetypes
 import os
 import time
+import uuid
 import requests
 from contextvars import ContextVar
 from pathlib import Path
-from typing import Any, Callable, Mapping, Optional
+from typing import Any, Callable, Iterator, Mapping, Optional
 from urllib.parse import urlencode
+
+logger = logging.getLogger("hermes_relay.tools.android_tool")
 
 # === v0.4.1 JIT permission-denied surfacing ================================
 # Local import — keep package-relative so the tool layer can be invoked from
@@ -75,19 +80,41 @@ except ImportError:  # pragma: no cover - direct-script fallback
 
 # ── Config ────────────────────────────────────────────────────────────────────
 #
-# Architecture: Phone connects OUT to Hermes server via WebSocket (NAT-friendly).
-# The unified Hermes Agent Assistant server runs on 127.0.0.1:8767 and multiplexes the
-# bridge channel alongside chat, terminal, media, and voice. The legacy
-# standalone bridge relay on port 8766 was retired in Phase 3 Wave 1.
+# Architecture (Option A): the relay runs IN-PROCESS under the webapp host and
+# serves the bridge routes at its loopback plugin prefix. The standalone
+# ``:8767`` aiohttp listener is retired, so the default base below is the
+# webapp's loopback mount; ``ANDROID_BRIDGE_URL`` still overrides everything
+# (direct-phone / dev shims).
 #
-#   Tools ──HTTP──> Unified Relay (127.0.0.1:8767) ──WSS bridge channel──> Phone
+#   Tools ──HTTP──> webapp host (127.0.0.1:9119/api/plugins/hermes-relay)
+#                      ├── bridge/desktop routes (legacy direct path)
+#                      └── /transport/ws ──WSS──> phone / desktop client
 #
-# For local/USB dev, tools can also talk directly to the phone's HTTP server
-# by setting ANDROID_BRIDGE_URL to the phone's IP.
+# Route-first alternative: when the session has a declared device route, the
+# same actions travel as ``device.*`` requests straight to the declaring
+# connection (see the dispatch seam below) instead of this HTTP hop.
+
+#: Loopback mount of the in-process relay router (``routes.py`` under the
+#: webapp host's plugin prefix).
+RELAY_PLUGIN_PREFIX = "/api/plugins/hermes-relay"
+#: Default webapp port the relay router is mounted on.
+DEFAULT_WEBAPP_PORT = 9119
+
+
+def _default_bridge_url() -> str:
+    """Default loopback base of the in-process relay router (Option A)."""
+    return f"http://127.0.0.1:{DEFAULT_WEBAPP_PORT}{RELAY_PLUGIN_PREFIX}"
+
 
 def _bridge_url() -> str:
-    """URL of the relay (default) or direct phone connection."""
-    return os.getenv("ANDROID_BRIDGE_URL", "http://127.0.0.1:8767")
+    """URL of the relay (default) or a direct phone connection.
+
+    The default is the webapp host's loopback plugin prefix — the same routes
+    the standalone ``:8767`` listener used to serve. ``ANDROID_BRIDGE_URL``
+    wins whenever set (explicit operator override / direct-phone dev shim).
+    """
+    explicit = os.getenv("ANDROID_BRIDGE_URL", "").strip()
+    return explicit.rstrip("/") if explicit else _default_bridge_url()
 
 def _hermes_home() -> Path:
     """Return the request-scoped Hermes home when the host exposes one."""
@@ -278,9 +305,14 @@ _CURRENT_DEVICE_SELECTOR: ContextVar[Optional[str]] = ContextVar(
 )
 
 _DEVICE_SELECTOR_DESCRIPTION = (
-    "Optional Android device selector for multi-device relays. Accepts a "
-    "device_id or alias such as phone, pixel, fold, boox, note, notemax, "
-    "or tablet. Omit to use the relay's active/default device."
+    "Device target for this call. Omit for route-first dispatch: when the "
+    "session has a declared device (Hermes Desktop / phone app with "
+    "Execution on), the action is authorized and dispatched to that device "
+    "over the device bridge; otherwise the relay's direct path is used. "
+    "\"agent\" forces the relay's direct path; \"user\" requires the session's "
+    "declared device (fails when none is connected). For multi-device "
+    "relays a device_id or alias (phone, pixel, fold, boox, note, notemax, "
+    "tablet) selects a specific bridge device."
 )
 
 _DEVICE_SELECTOR_PROPERTY = {
@@ -314,15 +346,58 @@ def _path_with_device(path: str, device: Optional[str] = None) -> str:
     sep = "&" if "?" in path else "?"
     return f"{path}{sep}{urlencode({'device': selector})}"
 
-def _check_requirements() -> bool:
-    """Returns True if the relay is running and a phone is connected.
+def _has_declared_route(core: Any) -> bool:
+    """True when a live relay connection has a declared, execution-enabled device.
 
-    The relay's ``/ping`` route is forwarded to the phone and only returns a
-    basic ``{"pong": true}`` payload, so it cannot be used to decide whether
-    the bridge session is available. The structured source of truth is the
-    loopback ``/bridge/status`` route. A tiny ``/ping`` fallback remains for
-    direct-phone development shims that predate the unified relay.
+    Declaration-aware half of the availability gate: a client that declares its
+    device over ``/transport/ws`` makes device-routed tools callable even when
+    the legacy bridge-status probe has not seen a phone (the route dispatches
+    straight to that declaring connection). Mirrors
+    ``device_bridge.declares_device`` without importing the bridge.
     """
+    try:
+        for conn in list(getattr(core, "_clients", None) or {}):
+            if getattr(conn, "closed", False):
+                continue
+            declared = getattr(conn, "user_device", None)
+            if isinstance(declared, Mapping) and declared.get("mode") in ("ask", "always"):
+                return True
+    except Exception:  # noqa: BLE001 - gate must never raise
+        return False
+    return False
+
+
+def _check_requirements() -> bool:
+    """Returns True when a bridge device is reachable and ready.
+
+    Declaration-aware (Option A): first consult the in-process relay core —
+    either a live declared device route (``/transport/ws`` declaration) or
+    the phone's bridge status — then fall back to the loopback
+    ``/bridge/status`` route, and finally ``/ping`` for direct-phone
+    development shims that predate the unified relay.
+    """
+    try:
+        from ..relay.core import current_core
+
+        core = current_core()
+    except Exception:
+        core = None
+    if core is not None:
+        if _has_declared_route(core):
+            return True
+        try:
+            data = core.bridge.status_payload(None)
+        except Exception as exc:
+            if getattr(exc, "status_code", None) == 503:
+                return False  # no Android bridge has ever connected here
+            logger.debug("in-process bridge status failed: %s", exc)
+        else:
+            bridge = data.get("bridge") if isinstance(data, dict) else None
+            if isinstance(bridge, dict):
+                if bridge.get("device_control_supported") is False:
+                    return False
+            return bool(data.get("phone_connected", False))
+
     try:
         r = _bridge_request("GET", "/bridge/status", timeout=2)
         if r.status_code == 200:
@@ -349,8 +424,367 @@ def _check_requirements() -> bool:
     except Exception:
         return False
 
+# ── Route-first device dispatch (the device-bridge seam) ─────────────────────
+#
+# Canonical shape, mirroring ``tools/user_device/dispatch.py``: strip
+# ``device`` → resolve the session's declared device route → authorize → run
+# the action ON that route → release the once-grant. The action travels as one
+# ``device.exec`` request pinned to the declaring connection
+# (:mod:`plugin.relay.device_channel`); only a call whose session has NO
+# declared route falls back to the legacy direct path (HTTP to the relay's
+# bridge routes).
+#
+# ``device.exec`` wire contract for relay tools (native parity fields first):
+#
+#   params = {device_id, exec_id, grant, timeout_s,   # native contract
+#             tool, args}                              # relay action
+#     android: tool="android_bridge", args={tool, method, path, body?}
+#              (the same bridge endpoint the legacy path POSTs/GETs)
+#     desktop: tool=<desktop tool name>, args=<that tool's payload>
+#   result = {"result": <the endpoint JSON body>}      # preferred
+#          | {"output", "exit_code", …}                # native shape
+#
+# :func:`_translate_exec_answer` maps either result shape back to the dict the
+# legacy HTTP path would have returned, so every tool's own formatting (JIT
+# permission envelopes, screenshot assembly, …) runs unchanged.
+
+_GRACE_SECONDS = 10.0
+#: An Ask-every-time consent card waits for the person at the device.
+_AUTHORIZE_TIMEOUT_S = 600.0
+_RELEASE_TIMEOUT_S = 10.0
+#: The exec ``tool`` name android bridge actions travel under.
+ANDROID_BRIDGE_EXEC_TOOL = "android_bridge"
+
+_ERROR_NO_ROUTE_USER = (
+    'device="user" is not available in this session: nothing has declared a '
+    "device for it. Use device=\"agent\" or a relay device selector."
+)
+_ERROR_NO_ANSWER = "the device did not answer"
+
+
+class DeviceRefused(Exception):
+    """A route refusal carrying the model-facing message (``.message``)."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+class BridgeDeviceError(Exception):
+    """A ``device.*`` channel failure, surfaced through a tool's own error
+    envelope (the tools' ``except Exception`` branches render it)."""
+
+
+class _DeviceScope:
+    """One active device tool call: the route, its grant, the calling tool."""
+
+    __slots__ = ("route", "grant", "tool")
+
+    def __init__(self, route: Any, grant: str, tool: str) -> None:
+        self.route = route
+        self.grant = grant
+        self.tool = tool
+
+
+#: Trusted executor context (``task_id``/``session_id``) for the current call.
+_ROUTE_CONTEXT: ContextVar[dict[str, Any]] = ContextVar(
+    "android_route_context", default={}
+)
+#: The active device scope; when set, ``_get``/``_post`` dispatch as
+#: ``device.exec`` instead of hitting the relay over HTTP.
+_BRIDGE_SCOPE: ContextVar[Optional[_DeviceScope]] = ContextVar(
+    "android_bridge_scope", default=None
+)
+
+
+def _cancelled() -> bool:
+    """Interrupted tool call — the native dispatch's ``is_interrupted`` hook."""
+    try:
+        from tools.context import is_interrupted
+
+        return bool(is_interrupted())
+    except Exception:
+        return False
+
+
+def _resolve_route(context: Mapping[str, Any]) -> Optional[Any]:
+    """The session's declared :class:`RelayDeviceRoute`, or ``None``.
+
+    Resolution uses TRUSTED executor context only (``task_id``/``session_id``
+    passed by the tool executor — never a model argument): first the native
+    task binding (``note_connection`` binds it), then the bridge's own
+    session table.
+    """
+    task_id = str(context.get("task_id") or "").strip()
+    session_id = str(context.get("session_id") or "").strip()
+    if not task_id and not session_id:
+        return None
+    if task_id:
+        try:
+            from tools.user_device.binding import route_for_task
+
+            route = route_for_task(task_id)
+            if route is not None:
+                return route
+        except Exception:
+            logger.debug("route_for_task lookup failed", exc_info=True)
+    for key in (session_id, task_id):
+        if not key:
+            continue
+        try:
+            from ..relay import device_bridge
+
+            route = device_bridge.session_route(key)
+        except Exception:
+            logger.debug("session_route lookup failed for %s", key, exc_info=True)
+            continue
+        if route is not None:
+            return route
+    return None
+
+
+def device_route_for_call(
+    device: Any,
+    context: Mapping[str, Any],
+    *,
+    tool: str,
+) -> tuple[Optional[Any], Optional[str]]:
+    """``(route, refusal)`` for one tool call — the seam's decision point.
+
+    ``device`` semantics (the relay's own selector keeps its meaning):
+
+    * ``None``         → route-first: a declared route wins, else legacy.
+    * ``"agent"``      → always the legacy direct path.
+    * ``"user"``       → the session's declared device is REQUIRED; no route
+      is a refusal, never a silent fallback (native dispatch parity).
+    * anything else    → the relay's multi-device selector → legacy path.
+
+    ``android_setup`` always stays on the legacy path — it is the fallback
+    helper that teaches the host about a session token.
+    """
+    if tool == "android_setup":
+        return None, None
+    route = _resolve_route(context)
+    target = _normalize_device_selector(device)
+    if target is None:
+        return (route, None) if route is not None else (None, None)
+    if target == "agent":
+        return None, None
+    if target == "user":
+        if route is None:
+            return None, _ERROR_NO_ROUTE_USER
+        return route, None
+    return None, None
+
+
+def _device_describe(tool: str, args: Mapping[str, Any]) -> tuple[str, str]:
+    """The consent card's ``(summary, detail)`` — native ``dispatch._describe``."""
+    summary = f"Use {tool}"[:500]
+    try:
+        detail = json.dumps(dict(args), ensure_ascii=False, default=str)
+    except Exception:  # noqa: BLE001 — description must never fail the call
+        detail = str(dict(args))
+    return summary, detail[:1_000_000]
+
+
+def _authorize_route(route: Any, tool: str, args: Mapping[str, Any]) -> tuple[str, bool]:
+    """``(grant, once)`` for this call — the native ``dispatch._authorize``.
+
+    Reuses the chat's live session grant; otherwise asks the device
+    (``device.authorize``, waiting out an Ask-every-time consent card).
+    Raises :class:`DeviceRefused` on any refusal.
+    """
+    from tools.user_device.routes import DeviceRequestError
+
+    grant = route.grants.session_grant()
+    if grant:
+        return grant, False
+    summary, detail = _device_describe(tool, args)
+    params = {
+        "device_id": route.descriptor.get("device_id"),
+        "tool": tool[:64],
+        "summary": summary,
+        "detail": detail,
+    }
+    try:
+        answer = route.request(
+            "device.authorize",
+            params,
+            timeout=_AUTHORIZE_TIMEOUT_S,
+            cancelled=_cancelled,
+        )
+    except DeviceRequestError as exc:
+        if getattr(exc, "outcome_unknown", False):
+            raise DeviceRefused(f"{_ERROR_NO_ANSWER} ({exc.message})") from exc
+        raise DeviceRefused(exc.message) from exc
+    if not isinstance(answer, dict):
+        raise DeviceRefused(_ERROR_NO_ANSWER)
+    grant = answer.get("grant")
+    if not grant or answer.get("denied"):
+        reason = answer.get("reason")
+        why = f" ({reason})" if reason else ""
+        raise DeviceRefused(
+            f"The device declined this action{why}. Do not retry the same "
+            'action unless the user asks; use device="agent" instead.'
+        )
+    if answer.get("scope") == "session":
+        route.grants.keep_session(grant, answer.get("expires_in_s"))
+        return str(grant), False
+    return str(grant), True
+
+
+def _release_route(route: Any, grant: str) -> None:
+    """Drop a once-grant when its tool call ends (``device.release``)."""
+    try:
+        from tools.user_device.routes import DeviceRequestError
+    except Exception:  # noqa: BLE001 — bare environment: nothing to release
+        return
+    try:
+        route.request(
+            "device.release",
+            {"device_id": route.descriptor.get("device_id"), "grant": grant},
+            timeout=_RELEASE_TIMEOUT_S,
+        )
+    except DeviceRequestError:
+        pass  # the app forgets a once-grant on its own when it expires
+    except Exception:  # noqa: BLE001 — release is best-effort
+        logger.debug("device.release failed", exc_info=True)
+
+
+def _output_payload(output: str, exit_code: int) -> dict:
+    """A native ``device.exec`` result body as the legacy endpoint JSON."""
+    if exit_code != 0:
+        return {
+            "error": output.strip() or f"device exec failed with exit code {exit_code}"
+        }
+    stripped = output.strip()
+    if stripped[:1] in "{[":
+        try:
+            parsed = json.loads(stripped)
+        except ValueError:
+            parsed = None
+        if isinstance(parsed, dict):
+            return parsed
+    return {"ok": True, "output": output}
+
+
+def _translate_exec_answer(answer: Any) -> dict:
+    """Map a ``device.exec`` result to the dict the legacy path returned."""
+    if not isinstance(answer, dict):
+        return {"error": _ERROR_NO_ANSWER}
+    if "result" in answer:
+        result = answer.get("result")
+        if isinstance(result, dict):
+            return result
+        if isinstance(result, str):
+            return _output_payload(result, 0)
+        if result is None:
+            return {}
+        return {"output": result}
+    if "output" in answer or "exit_code" in answer:
+        try:
+            exit_code = int(answer.get("exit_code") or 0)
+        except (TypeError, ValueError):
+            exit_code = 1
+        output = str(answer.get("output") or "")
+        if answer.get("truncated"):
+            output = "[earlier output was cut by the device]\n" + output
+        return _output_payload(output, exit_code)
+    return answer
+
+
+def scope_exec(tool: str, args: Mapping[str, Any], *, timeout: float) -> Optional[dict]:
+    """Run one ``device.exec`` under the active device scope.
+
+    Returns ``None`` when no scope is active (→ legacy direct path); raises
+    :class:`BridgeDeviceError` on any device-channel failure. The request is
+    pinned to the declaring connection by :class:`_DeviceScope`'s route.
+    """
+    scope = _BRIDGE_SCOPE.get()
+    if scope is None:
+        return None
+    from tools.user_device.routes import DeviceRequestError
+
+    timeout_s = min(max(1, int(timeout or _timeout())), 86_400)
+    params = {
+        "device_id": scope.route.descriptor.get("device_id"),
+        "exec_id": uuid.uuid4().hex,
+        "grant": scope.grant,
+        "timeout_s": timeout_s,
+        "tool": tool,
+        "args": dict(args),
+    }
+    try:
+        answer = scope.route.request(
+            "device.exec",
+            params,
+            timeout=float(timeout_s) + _GRACE_SECONDS,
+            cancelled=_cancelled,
+        )
+    except DeviceRequestError as exc:
+        if getattr(exc, "outcome_unknown", False):
+            raise BridgeDeviceError(f"{_ERROR_NO_ANSWER}: {exc.message}") from exc
+        raise BridgeDeviceError(exc.message) from exc
+    except BridgeDeviceError:
+        raise
+    except Exception as exc:  # noqa: BLE001 — channel/transport failure
+        raise BridgeDeviceError(str(exc)) from exc
+    return _translate_exec_answer(answer)
+
+
+def scope_bridge_request(
+    method: str,
+    path: str,
+    *,
+    body: Optional[dict] = None,
+    timeout: Optional[float] = None,
+) -> Optional[dict]:
+    """The android shape of :func:`scope_exec`: one bridge route as an action.
+
+    ``None`` when no device scope is active → the caller keeps its legacy
+    direct path. Raises :class:`BridgeDeviceError` on failure.
+    """
+    scope = _BRIDGE_SCOPE.get()
+    if scope is None:
+        return None
+    action: dict[str, Any] = {"tool": scope.tool, "method": method, "path": path}
+    if body is not None:
+        action["body"] = body
+    return scope_exec(
+        ANDROID_BRIDGE_EXEC_TOOL,
+        action,
+        timeout=_timeout() if timeout is None else timeout,
+    )
+
+
+@contextlib.contextmanager
+def open_device_scope(
+    route: Any,
+    tool: str,
+    args: Optional[Mapping[str, Any]] = None,
+) -> Iterator[_DeviceScope]:
+    """authorize → expose the scope → release, the seam's middle step.
+
+    While the scope is open every ``_get``/``_post`` bridge call dispatches as
+    a ``device.exec`` pinned to the route. Raises :class:`DeviceRefused` on a
+    refusal; releases a once-grant on exit (session grants are kept).
+    """
+    grant, once = _authorize_route(route, tool, dict(args or {}))
+    scope = _DeviceScope(route, grant, tool)
+    token = _BRIDGE_SCOPE.set(scope)
+    try:
+        yield scope
+    finally:
+        _BRIDGE_SCOPE.reset(token)
+        if once:
+            _release_route(route, grant)
+
+
 def _post(path: str, payload: dict, *, device: Optional[str] = None) -> dict:
     body = dict(payload or {})
+    scope_data = scope_bridge_request("POST", path, body=body, timeout=_timeout())
+    if scope_data is not None:
+        return scope_data
     selector = _selected_device(device)
     if selector and "device" not in body:
         body["device"] = selector
@@ -359,6 +793,9 @@ def _post(path: str, payload: dict, *, device: Optional[str] = None) -> dict:
     return r.json()
 
 def _get(path: str, *, device: Optional[str] = None) -> dict:
+    scope_data = scope_bridge_request("GET", path, timeout=_timeout())
+    if scope_data is not None:
+        return scope_data
     r = _bridge_request(
         "GET", _path_with_device(path, device), timeout=_timeout()
     )
@@ -366,24 +803,65 @@ def _get(path: str, *, device: Optional[str] = None) -> dict:
     return r.json()
 
 
-def _dispatch_android_tool(func: Callable[..., Any], args: Optional[dict] = None) -> Any:
-    """Call an android_* function with optional per-call device scoping.
+def _dispatch_android_tool(
+    func: Callable[..., Any],
+    args: Optional[dict] = None,
+    context: Optional[Mapping[str, Any]] = None,
+) -> Any:
+    """Route-first dispatch seam (``tools/user_device/dispatch.py`` shape).
 
-    Public tool schemas can include a ``device`` selector without forcing every
-    function signature to duplicate that parameter. The selector is stored in a
-    ContextVar for this call only; nested android_macro steps inherit it unless
-    a step supplies its own ``device``.
+    Strips ``device``, resolves the session's declared route from TRUSTED
+    executor context (``task_id``/``session_id`` — never model arguments):
+
+    * route declared → authorize once, run the tool inside the device scope
+      (its bridge calls become ``device.exec`` requests pinned to the
+      declaring connection), release a once-grant. A refusal or channel
+      failure surfaces as an error envelope — it NEVER falls back to the
+      legacy path.
+    * no route → the legacy direct path; the relay's ``device`` multi-device
+      selector semantics are unchanged (ContextVar scoping; nested
+      ``android_macro`` steps inherit the outer selector/scope).
+
+    Executor context merges into a ContextVar so nested ``android_macro`` steps
+    (invoked as ``handler(args)`` without kwargs) still resolve the route, and
+    so a step runs under the outer call's active scope instead of
+    re-authorizing per step.
     """
     call_args = dict(args or {})
-    selector = _normalize_device_selector(call_args.pop("device", None))
-    token = None
-    if selector:
-        token = _CURRENT_DEVICE_SELECTOR.set(selector)
+    device = call_args.pop("device", None)
+    merged = {
+        **_ROUTE_CONTEXT.get(),
+        **{k: v for k, v in (context or {}).items() if v is not None},
+    }
+    context_token = _ROUTE_CONTEXT.set(merged)
     try:
-        return func(**call_args)
+        tool = getattr(func, "__name__", "") or "android_tool"
+        if _BRIDGE_SCOPE.get() is not None:
+            # Nested call inside an active device scope (an android_macro
+            # step): the scope's grant already covers it; its bridge calls
+            # dispatch through that scope below.
+            return func(**call_args)
+        route, refusal = device_route_for_call(device, merged, tool=tool)
+        if refusal is not None:
+            return json.dumps({"error": refusal})
+        if route is None:
+            selector = _normalize_device_selector(device)
+            # "agent" names the direct path itself, never a relay selector.
+            if selector == "agent":
+                selector = None
+            token = _CURRENT_DEVICE_SELECTOR.set(selector) if selector else None
+            try:
+                return func(**call_args)
+            finally:
+                if token is not None:
+                    _CURRENT_DEVICE_SELECTOR.reset(token)
+        try:
+            with open_device_scope(route, tool, call_args):
+                return func(**call_args)
+        except DeviceRefused as refused:
+            return json.dumps({"error": refused.message})
     finally:
-        if token is not None:
-            _CURRENT_DEVICE_SELECTOR.reset(token)
+        _ROUTE_CONTEXT.reset(context_token)
 
 # ── Tool implementations ───────────────────────────────────────────────────────
 
@@ -1434,29 +1912,30 @@ def android_setup(
         })
     pairing_code = str(token).strip()
     try:
-        port = _relay_port()
         public_ip = _get_public_ip()
 
-        # Save config to ~/.hermes/.env
-        relay_url = f"http://127.0.0.1:{port}"
+        # Save config to ~/.hermes/.env. Option A: the relay is served
+        # in-process under the webapp host, so the base written here is the
+        # loopback plugin prefix (``ANDROID_BRIDGE_URL`` overrides remain
+        # honored; the retired ``ANDROID_RELAY_PORT`` is no longer written —
+        # there is no standalone relay listener anymore).
+        relay_url = _default_bridge_url()
         try:
             from hermes_cli.config import save_env_value
             save_env_value("ANDROID_BRIDGE_URL", relay_url)
             save_env_value("ANDROID_BRIDGE_TOKEN", pairing_code)
-            save_env_value("ANDROID_RELAY_PORT", str(port))
         except ImportError:
             env_path = _hermes_home() / ".env"
             env_path.parent.mkdir(parents=True, exist_ok=True)
             _update_env_file(env_path, "ANDROID_BRIDGE_URL", relay_url)
             _update_env_file(env_path, "ANDROID_BRIDGE_TOKEN", pairing_code)
-            _update_env_file(env_path, "ANDROID_RELAY_PORT", str(port))
 
         # Update current process env
         os.environ["ANDROID_BRIDGE_URL"] = relay_url
         os.environ["ANDROID_BRIDGE_TOKEN"] = pairing_code
 
-        # Verify the unified relay is reachable and probe phone status.
-        server_address = f"{public_ip}:{port}"
+        # Verify the relay is reachable and probe phone status.
+        server_address = f"{public_ip}:{DEFAULT_WEBAPP_PORT}"
         relay_running = False
         phone_connected = False
         try:
@@ -1478,9 +1957,10 @@ def android_setup(
             return json.dumps({
                 "status": "error",
                 "message": (
-                    "Unified Hermes Agent Assistant is not running on "
-                    f"127.0.0.1:{port}. Start it with "
-                    "`systemctl --user start hermes-relay` and retry."
+                    "The Hermes relay routes are not reachable at "
+                    f"{relay_url} — the webapp host serves them in-process. "
+                    "Start it with `systemctl --user start hermes-dashboard` "
+                    "(or `hermes dashboard`) and retry."
                 ),
                 "server_address": server_address,
             })
@@ -2692,42 +3172,42 @@ for _tool_name in _DEVICE_TARGETABLE_TOOLS:
 # `android_macro` only ever calls `handler(args)` with the positional dict.
 
 _HANDLERS = {
-    "android_ping":             lambda args, **kw: _dispatch_android_tool(android_ping, args),
-    "android_read_screen":      lambda args, **kw: _dispatch_android_tool(android_read_screen, args),
-    "android_find_nodes":       lambda args, **kw: _dispatch_android_tool(android_find_nodes, args),
-    "android_tap":              lambda args, **kw: _dispatch_android_tool(android_tap, args),
-    "android_tap_text":         lambda args, **kw: _dispatch_android_tool(android_tap_text, args),
-    "android_long_press":       lambda args, **kw: _dispatch_android_tool(android_long_press, args),
-    "android_type":             lambda args, **kw: _dispatch_android_tool(android_type, args),
-    "android_swipe":            lambda args, **kw: _dispatch_android_tool(android_swipe, args),
-    "android_drag":             lambda args, **kw: _dispatch_android_tool(android_drag, args),
-    "android_open_app":         lambda args, **kw: _dispatch_android_tool(android_open_app, args),
-    "android_press_key":        lambda args, **kw: _dispatch_android_tool(android_press_key, args),
-    "android_screenshot":       lambda args, **kw: _dispatch_android_tool(android_screenshot, args),
-    "android_scroll":           lambda args, **kw: _dispatch_android_tool(android_scroll, args),
-    "android_wait":             lambda args, **kw: _dispatch_android_tool(android_wait, args),
-    "android_get_apps":         lambda args, **kw: _dispatch_android_tool(android_get_apps, args),
-    "android_current_app":      lambda args, **kw: _dispatch_android_tool(android_current_app, args),
-    "android_describe_node":    lambda args, **kw: _dispatch_android_tool(android_describe_node, args),
-    "android_setup":            lambda args, **kw: _dispatch_android_tool(android_setup, args),
-    "android_macro":            lambda args, **kw: _dispatch_android_tool(android_macro, args),
-    "android_clipboard_read":   lambda args, **kw: _dispatch_android_tool(android_clipboard_read, args),
-    "android_clipboard_write":  lambda args, **kw: _dispatch_android_tool(android_clipboard_write, args),
-    "android_media":            lambda args, **kw: _dispatch_android_tool(android_media, args),
-    "android_screen_hash":      lambda args, **kw: _dispatch_android_tool(android_screen_hash, args),
-    "android_diff_screen":      lambda args, **kw: _dispatch_android_tool(android_diff_screen, args),
-    "android_send_intent":      lambda args, **kw: _dispatch_android_tool(android_send_intent, args),
-    "android_broadcast":        lambda args, **kw: _dispatch_android_tool(android_broadcast, args),
-    "android_events":           lambda args, **kw: _dispatch_android_tool(android_events, args),
-    "android_event_stream":     lambda args, **kw: _dispatch_android_tool(android_event_stream, args),
+    "android_ping":             lambda args, **kw: _dispatch_android_tool(android_ping, args, kw),
+    "android_read_screen":      lambda args, **kw: _dispatch_android_tool(android_read_screen, args, kw),
+    "android_find_nodes":       lambda args, **kw: _dispatch_android_tool(android_find_nodes, args, kw),
+    "android_tap":              lambda args, **kw: _dispatch_android_tool(android_tap, args, kw),
+    "android_tap_text":         lambda args, **kw: _dispatch_android_tool(android_tap_text, args, kw),
+    "android_long_press":       lambda args, **kw: _dispatch_android_tool(android_long_press, args, kw),
+    "android_type":             lambda args, **kw: _dispatch_android_tool(android_type, args, kw),
+    "android_swipe":            lambda args, **kw: _dispatch_android_tool(android_swipe, args, kw),
+    "android_drag":             lambda args, **kw: _dispatch_android_tool(android_drag, args, kw),
+    "android_open_app":         lambda args, **kw: _dispatch_android_tool(android_open_app, args, kw),
+    "android_press_key":        lambda args, **kw: _dispatch_android_tool(android_press_key, args, kw),
+    "android_screenshot":       lambda args, **kw: _dispatch_android_tool(android_screenshot, args, kw),
+    "android_scroll":           lambda args, **kw: _dispatch_android_tool(android_scroll, args, kw),
+    "android_wait":             lambda args, **kw: _dispatch_android_tool(android_wait, args, kw),
+    "android_get_apps":         lambda args, **kw: _dispatch_android_tool(android_get_apps, args, kw),
+    "android_current_app":      lambda args, **kw: _dispatch_android_tool(android_current_app, args, kw),
+    "android_describe_node":    lambda args, **kw: _dispatch_android_tool(android_describe_node, args, kw),
+    "android_setup":            lambda args, **kw: _dispatch_android_tool(android_setup, args, kw),
+    "android_macro":            lambda args, **kw: _dispatch_android_tool(android_macro, args, kw),
+    "android_clipboard_read":   lambda args, **kw: _dispatch_android_tool(android_clipboard_read, args, kw),
+    "android_clipboard_write":  lambda args, **kw: _dispatch_android_tool(android_clipboard_write, args, kw),
+    "android_media":            lambda args, **kw: _dispatch_android_tool(android_media, args, kw),
+    "android_screen_hash":      lambda args, **kw: _dispatch_android_tool(android_screen_hash, args, kw),
+    "android_diff_screen":      lambda args, **kw: _dispatch_android_tool(android_diff_screen, args, kw),
+    "android_send_intent":      lambda args, **kw: _dispatch_android_tool(android_send_intent, args, kw),
+    "android_broadcast":        lambda args, **kw: _dispatch_android_tool(android_broadcast, args, kw),
+    "android_events":           lambda args, **kw: _dispatch_android_tool(android_events, args, kw),
+    "android_event_stream":     lambda args, **kw: _dispatch_android_tool(android_event_stream, args, kw),
     # Tier C (C1-C4) — sideload-only; phone returns 403 on googlePlay.
-    "android_location":         lambda args, **kw: _dispatch_android_tool(android_location, args),
-    "android_search_contacts":  lambda args, **kw: _dispatch_android_tool(android_search_contacts, args),
-    "android_call":             lambda args, **kw: _dispatch_android_tool(android_call, args),
-    "android_send_sms":         lambda args, **kw: _dispatch_android_tool(android_send_sms, args),
-    "android_return_to_hermes": lambda args, **kw: _dispatch_android_tool(android_return_to_hermes, args),
-    "android_share_media":      lambda args, **kw: _dispatch_android_tool(android_share_media, args),
-    "android_send_mms":         lambda args, **kw: _dispatch_android_tool(android_send_mms, args),
+    "android_location":         lambda args, **kw: _dispatch_android_tool(android_location, args, kw),
+    "android_search_contacts":  lambda args, **kw: _dispatch_android_tool(android_search_contacts, args, kw),
+    "android_call":             lambda args, **kw: _dispatch_android_tool(android_call, args, kw),
+    "android_send_sms":         lambda args, **kw: _dispatch_android_tool(android_send_sms, args, kw),
+    "android_return_to_hermes": lambda args, **kw: _dispatch_android_tool(android_return_to_hermes, args, kw),
+    "android_share_media":      lambda args, **kw: _dispatch_android_tool(android_share_media, args, kw),
+    "android_send_mms":         lambda args, **kw: _dispatch_android_tool(android_send_mms, args, kw),
 }
 # ── Registry registration ──────────────────────────────────────────────────────
 

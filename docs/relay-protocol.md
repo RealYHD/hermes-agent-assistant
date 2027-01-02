@@ -2,7 +2,7 @@
 
 **Status:** Draft v1.0 (2026-04-22) — extracted from existing server + Android client implementations.
 
-**Server:** `plugin/relay/server.py` (aiohttp, port 8767 default)
+**Server:** in-process router `plugin/relay/routes.py`, mounted by the webapp host at `/api/plugins/hermes-relay` (route handlers in `plugin/relay/server.py`)
 **Clients:** Kotlin Android (`app/src/main/kotlin/.../network/`), desktop TUI (incoming)
 
 This is a formal write-up of the protocol that was implicit in the Android/Python codebases. A second client (desktop TUI) should implement against this spec rather than reverse-engineer from Kotlin.
@@ -913,7 +913,7 @@ Top-level `key` is the Hermes API bearer used for direct chat/session HTTP; the 
   "key": "<api_key>",
   "tls": false,
   "relay": {
-    "url": "ws://192.168.1.100:8767",
+    "url": "ws://192.168.1.100:9119/api/plugins/hermes-relay/transport",
     "code": "ABC123",
     "ttl_seconds": 604800,
     "transport_hint": "ws"
@@ -923,19 +923,19 @@ Top-level `key` is the Hermes API bearer used for direct chat/session HTTP; the 
       "role": "lan",
       "priority": 0,
       "api": {"host": "192.168.1.100", "port": 8642, "tls": false},
-      "relay": {"url": "ws://192.168.1.100:8767", "transport_hint": "ws"}
+      "relay": {"url": "ws://192.168.1.100:9119/api/plugins/hermes-relay/transport", "transport_hint": "ws"}
     },
     {
       "role": "tailscale",
       "priority": 1,
       "api": {"host": "hermes.fa0c2e.ts.net", "port": 8642, "tls": true},
-      "relay": {"url": "wss://hermes.fa0c2e.ts.net:8767", "transport_hint": "wss"}
+      "relay": {"url": "wss://hermes.fa0c2e.ts.net:10443/api/plugins/hermes-relay/transport", "transport_hint": "wss"}
     },
     {
       "role": "public",
       "priority": 2,
       "api": {"host": "relay.example.com", "port": 443, "tls": true},
-      "relay": {"url": "wss://relay.example.com:8767", "transport_hint": "wss"}
+      "relay": {"url": "wss://relay.example.com/api/plugins/hermes-relay/transport", "transport_hint": "wss"}
     }
   ]
 }
@@ -947,7 +947,7 @@ Source: `plugin/pair.py`.
 
 ### 5.2 Tailscale Serve (ADR 25)
 
-The Tailscale helper fronts both loopback services with `tailscale serve`: relay `:8767` and Hermes API `:8642`. Serving only the relay makes pairing and terminal/bridge reachable but leaves chat, API-key voice auth, and API health probes broken off-LAN. CLI: `hermes-relay-tailscale enable|disable|status`; use `--relay-only` only for legacy relay-only deployments.
+The Tailscale helper publishes dedicated tailnet HTTPS `:10443` for the local Dashboard `:9119`, whose same-origin `/api/plugins/hermes-relay` ingress carries the relay alongside Chat, Manage, and standard voice; the optional API server stays a separate tailnet `:8642` fallback. The legacy direct `tailscale serve --https=8767` publication is retired — the helper's disable/cleanup path revokes it, and nothing creates it anymore. CLI: `hermes-relay-tailscale enable|disable|status`.
 
 Source: `plugin/relay/tailscale.py`.
 

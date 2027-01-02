@@ -1,31 +1,125 @@
-"""Hermetic unit tests for the dashboard plugin's proxy router.
+"""Hermetic unit tests for the dashboard plugin's in-process relay router.
 
-Uses FastAPI's ``TestClient`` + ``httpx.MockTransport`` patched over
-``httpx.AsyncClient`` so no real HTTP hits the loopback relay during CI.
+The httpx hop to the standalone ``:8767`` listener is gone (Option A): the
+relay's Starlette router is mounted into this module's ``router``, and every
+management or transport route dispatches to the relay handlers in-process
+through ``plugin_api._relay_endpoint``. These tests verify the resulting
+contract:
+
+* direct dispatch — which relay route a management/transport path selects,
+  and the request the handler would see (session-header rewrite, query,
+  body) — with mock-transport tripwires proving no outbound httpx hop exists;
+* the transport session-header gates (401) and the 401/403 gating the relay
+  handlers now enforce themselves on non-loopback callers;
+* Dashboard WebSocket admission guards running before the in-process relay
+  socket is invoked, plus pairing/session auth, frame handling and close-code
+  propagation over the real ``RelayCore``.
+
+The process-global RelayCore singleton is pinned at module setup with an
+isolated config (in-memory sessions, no profile discovery, no Secure Link)
+and started on a dedicated portal that owns its lifecycle, so nothing touches
+the operator's ``~/.hermes`` state and teardown can shut the core down on the
+exact loop its background tasks run on.
 """
 
 from __future__ import annotations
 
-import asyncio
 import os
-import threading
+import tempfile
 import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Callable, Optional
+from typing import Any, Callable
 from unittest.mock import AsyncMock, Mock, patch
 
 import httpx
-from aiohttp import web
+from anyio.from_thread import start_blocking_portal
 from fastapi import FastAPI
 from fastapi import WebSocket
+from fastapi.responses import JSONResponse, Response
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from plugin.dashboard import plugin_api
 from plugin.relay.config import RelayConfig
-from plugin.relay.server import RelayServer, handle_ws
+from plugin.relay.core import current_core, get_core, reset_core_for_tests
+
+# ---------------------------------------------------------------------------
+# Module lifecycle: hermetic env + RelayCore pinned to one owning portal
+# ---------------------------------------------------------------------------
+
+_PORTAL_CM: Any = None
+_PORTAL: Any = None
+_HERMES_HOME_ENV: Any = None
+_TMP_HOME: Any = None
+
+
+def _start_core_lifecycle() -> None:
+    """Pin the process-global RelayCore with an isolated config.
+
+    Called from ``setUpModule`` here and from ``test_upstream_ws_guards``'s
+    ``setUpModule`` (it exercises the same in-process relay socket), so the
+    singleton is always constructed before any test dispatches:
+
+    * ``HERMES_HOME`` redirects into a temp dir — profile/state reads never
+      touch the operator's home;
+    * ``session_persistence_path=None`` keeps WS-created sessions in memory
+      (the default config would persist them into ``~/.hermes``);
+    * ``ensure_started()`` runs on one dedicated portal, so its background
+      tasks live on a loop that outlives every per-test TestClient and can be
+      shut down cleanly afterwards (a foreign loop raises ``RuntimeError:
+      Event loop is closed`` when gathering them).
+    """
+    global _PORTAL_CM, _PORTAL, _HERMES_HOME_ENV, _TMP_HOME
+    _TMP_HOME = tempfile.TemporaryDirectory(prefix="hermes-relay-dashboard-tests-")
+    _HERMES_HOME_ENV = patch.dict(os.environ, {"HERMES_HOME": _TMP_HOME.name})
+    _HERMES_HOME_ENV.start()
+    reset_core_for_tests()
+    get_core(
+        RelayConfig(
+            host="127.0.0.1",
+            port=0,
+            profile_discovery_enabled=False,
+            session_persistence_path=None,
+            secure_proxy_enabled=False,
+            experimental_reach_enabled=False,
+        )
+    )
+    _PORTAL_CM = start_blocking_portal()
+    _PORTAL = _PORTAL_CM.__enter__()
+    _PORTAL.call(get_core().ensure_started)
+
+
+def _stop_core_lifecycle() -> None:
+    """Shut the core down on its owning portal, then reset the singleton."""
+    global _PORTAL_CM, _PORTAL, _HERMES_HOME_ENV, _TMP_HOME
+    core = current_core()
+    if core is not None and _PORTAL is not None:
+        # Per-connection tasks were tracked on per-test portal loops that are
+        # already closed; they cannot be gathered from the owning portal.
+        # Normal WS disconnect cleanup already removes them — this is the
+        # belt-and-braces path for an interrupted test.
+        core._client_tasks.clear()
+        _PORTAL.call(core.shutdown)
+    if _PORTAL_CM is not None:
+        _PORTAL_CM.__exit__(None, None, None)
+    reset_core_for_tests()
+    _PORTAL_CM = _PORTAL = None
+    if _HERMES_HOME_ENV is not None:
+        _HERMES_HOME_ENV.stop()
+        _HERMES_HOME_ENV = None
+    if _TMP_HOME is not None:
+        _TMP_HOME.cleanup()
+        _TMP_HOME = None
+
+
+def setUpModule() -> None:
+    _start_core_lifecycle()
+
+
+def tearDownModule() -> None:
+    _stop_core_lifecycle()
 
 
 # ---------------------------------------------------------------------------
@@ -39,8 +133,10 @@ def _install_mock_transport(
 ) -> list[httpx.Request]:
     """Replace ``httpx.AsyncClient`` with one backed by a MockTransport.
 
-    Returns a list that the test can inspect post-call to see what requests
-    the proxy actually issued (URL, query params, etc.). Undo on tearDown.
+    Returns a list that the test can inspect post-call. Undo on tearDown.
+    Still used by the two routes that legitimately keep an httpx client
+    (``/update-check`` → GitHub, ``/remote-access/probe`` → endpoint probes);
+    for relay traffic it serves as a tripwire (see ``_install_no_hop_tripwire``).
     """
     captured: list[httpx.Request] = []
 
@@ -61,85 +157,85 @@ def _install_mock_transport(
     return captured
 
 
-def _build_client(*, prefix: str = "") -> TestClient:
+def _install_no_hop_tripwire(test_case: "PluginApiTestCase") -> list[httpx.Request]:
+    """Fail loudly if anything opens an outbound httpx hop.
+
+    The :8767 proxy is deleted: relay dispatch must stay in-process. The
+    returned list must be empty at the end of the test; any request that
+    reaches the mock transport also raises immediately.
+    """
+
+    def _boom(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"unexpected httpx hop to {request.url}")
+
+    return _install_mock_transport(test_case, _boom)
+
+
+class _RelayDispatchRecorder:
+    """Stand-in for ``plugin_api._relay_endpoint`` — records in-process dispatch.
+
+    Management and transport routes reach the relay through this seam (the
+    replacement for the deleted ``_proxy`` / ``_proxy_get`` / httpx hop), so a
+    test can assert exactly which relay route was selected and inspect the
+    request exactly as the relay handler would receive it: headers after the
+    session rewrite, the query string, the serialized body.
+    """
+
+    def __init__(
+        self,
+        *,
+        response: Response | None = None,
+        capture_body: bool = False,
+    ) -> None:
+        self.calls: list[tuple[str, str]] = []
+        self.requests: list[Any] = []
+        self.bodies: list[bytes] = []
+        self.response = response if response is not None else JSONResponse({"ok": True})
+        self.capture_body = capture_body
+
+    def __call__(self, method: str, relay_path: str) -> Any:
+        async def endpoint(request: Any) -> Response:
+            self.calls.append((method, relay_path))
+            self.requests.append(request)
+            if self.capture_body:
+                self.bodies.append(await request.body())
+            return self.response
+
+        return endpoint
+
+    def install(self, test_case: unittest.TestCase) -> "_RelayDispatchRecorder":
+        patcher = patch.object(plugin_api, "_relay_endpoint", self)
+        patcher.start()
+        test_case.addCleanup(patcher.stop)
+        return self
+
+    @property
+    def last_request(self) -> Any:
+        return self.requests[-1]
+
+
+def _build_client(
+    *,
+    prefix: str = "",
+    peer: tuple[str, int] = ("testclient", 50000),
+) -> TestClient:
+    """A TestClient over a fresh app mounting the plugin router.
+
+    The default peer is Starlette's non-loopback ``testclient`` — the shape a
+    remote caller presents, which the relay handlers now gate with 401/403.
+    Pass ``peer=("127.0.0.1", 50000)`` for the co-hosted-dashboard loopback
+    branch.
+    """
     app = FastAPI()
     app.include_router(plugin_api.router, prefix=prefix)
-    return TestClient(app)
+    return TestClient(app, client=peer)
 
 
-class _EphemeralRelay:
-    """Run a real aiohttp Relay WebSocket on an OS-assigned loopback port."""
-
-    def __init__(self) -> None:
-        self.loop = asyncio.new_event_loop()
-        self.ready = threading.Event()
-        self.thread = threading.Thread(target=self._run, daemon=True)
-        self.port = 0
-        self.error: BaseException | None = None
-        self.runner: web.AppRunner | None = None
-        self.server = RelayServer(
-            RelayConfig(
-                host="127.0.0.1",
-                port=0,
-                profile_discovery_enabled=False,
-                session_persistence_path=None,
-                secure_proxy_enabled=False,
-                experimental_reach_enabled=False,
-            )
-        )
-
-    async def _echo_ws(self, request: web.Request) -> web.WebSocketResponse:
-        socket = web.WebSocketResponse()
-        await socket.prepare(request)
-        async for message in socket:
-            if message.type == web.WSMsgType.TEXT:
-                await socket.send_str(message.data)
-            elif message.type == web.WSMsgType.BINARY:
-                await socket.send_bytes(message.data)
-                await socket.close(code=1001, message=b"echo complete")
-        return socket
-
-    async def _start(self) -> None:
-        app = web.Application()
-        app["server"] = self.server
-        app.router.add_get("/ws", handle_ws)
-        app.router.add_get("/echo", self._echo_ws)
-        self.runner = web.AppRunner(app)
-        await self.runner.setup()
-        site = web.TCPSite(self.runner, "127.0.0.1", 0)
-        await site.start()
-        sockets = getattr(site, "_server").sockets
-        self.port = int(sockets[0].getsockname()[1])
-
-    def _run(self) -> None:
-        asyncio.set_event_loop(self.loop)
-        try:
-            self.loop.run_until_complete(self._start())
-        except BaseException as exc:  # pragma: no cover - startup diagnostics
-            self.error = exc
-            self.ready.set()
-            return
-        self.ready.set()
-        self.loop.run_forever()
-
-    def start(self) -> None:
-        self.thread.start()
-        if not self.ready.wait(timeout=10):
-            raise TimeoutError("ephemeral Relay did not start")
-        if self.error is not None:
-            raise RuntimeError("ephemeral Relay failed to start") from self.error
-
-    def stop(self) -> None:
-        async def _stop() -> None:
-            await self.server.close()
-            if self.runner is not None:
-                await self.runner.cleanup()
-
-        future = asyncio.run_coroutine_threadsafe(_stop(), self.loop)
-        future.result(timeout=10)
-        self.loop.call_soon_threadsafe(self.loop.stop)
-        self.thread.join(timeout=10)
-        self.loop.close()
+# The old scaffolding ran a real aiohttp Relay on an OS-assigned loopback
+# port and patched ``RELAY_PORT`` so the httpx proxy could reach it. Both the
+# listener and the hop are deleted: the relay now runs in this process against
+# the RelayCore singleton pinned by ``_start_core_lifecycle``, so the WS
+# integration tests below connect straight through the mounted router.
 
 
 class PluginApiTestCase(unittest.TestCase):
@@ -149,36 +245,48 @@ class PluginApiTestCase(unittest.TestCase):
 
 class TransportIngressTests(PluginApiTestCase):
     def test_health_is_the_only_route_without_relay_session_header(self) -> None:
-        def handler(request: httpx.Request) -> httpx.Response:
-            self.assertEqual(request.url.path, "/health")
-            self.assertNotIn("Authorization", request.headers)
-            return httpx.Response(200, json={"status": "ok"})
-
-        _install_mock_transport(self, handler)
-        with patch.object(plugin_api, "_dashboard_proxy_secret", return_value="proxy-secret"):
-            response = self.client.get("/transport/health")
+        # Real dispatch: the mounted relay /health handler answers in-process
+        # with no session header required — and without any outbound hop.
+        captured = _install_no_hop_tripwire(self)
+        response = self.client.get("/transport/health")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["status"], "ok")
         self.assertEqual(
             response.json()["dashboard_ingress"]["path"],
             "/api/plugins/hermes-relay/transport",
         )
+        self.assertEqual(captured, [])
+
+    def test_real_relay_responses_never_carry_set_cookie(self) -> None:
+        """The proxy's response allow-list stripped Set-Cookie; with the hop
+        gone that protection rests entirely on "no relay handler emits one".
+        Sentinel: a transport dispatch and a mounted-router dispatch, both
+        served by the real relay handlers, must come back cookie-free."""
+        captured = _install_no_hop_tripwire(self)
+        health = self.client.get("/transport/health")
+        self.assertEqual(health.status_code, 200)
+        self.assertNotIn("set-cookie", health.headers)
+        sessions = _build_client(peer=("127.0.0.1", 50000)).get("/sessions")
+        self.assertEqual(sessions.status_code, 200)
+        self.assertNotIn("set-cookie", sessions.headers)
+        self.assertEqual(captured, [])
 
     def test_get_transport_does_not_wait_for_a_request_body(self) -> None:
-        def handler(request: httpx.Request) -> httpx.Response:
-            self.assertEqual(request.url.path, "/health")
-            self.assertEqual(request.content, b"")
-            return httpx.Response(200, json={"status": "ok"})
-
-        _install_mock_transport(self, handler)
+        # plugin_api's transport dispatch must never await request.body() for
+        # GET ingress: some HTTP/2 proxies withhold the body-complete frame,
+        # and awaiting it held /transport/health open until the client's probe
+        # timeout. In-process the rule holds at the dispatch layer — the relay
+        # handler owns any body read of its own.
+        recorder = _RelayDispatchRecorder(response=JSONResponse({"status": "ok"}))
         with patch.object(
             plugin_api.Request,
             "body",
             new=AsyncMock(side_effect=AssertionError("GET body must not be read")),
-        ), patch.object(plugin_api, "_dashboard_proxy_secret", return_value="proxy-secret"):
+        ), patch.object(plugin_api, "_relay_endpoint", recorder):
             response = self.client.get("/transport/health")
 
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(recorder.calls, [("GET", "/health")])
 
     def test_client_route_requires_separate_relay_session_header(self) -> None:
         response = self.client.get("/transport/sessions")
@@ -186,49 +294,66 @@ class TransportIngressTests(PluginApiTestCase):
         self.assertIn("relay session", response.json()["detail"])
 
     def test_session_header_is_rewritten_and_dashboard_auth_is_not_forwarded(self) -> None:
-        def handler(request: httpx.Request) -> httpx.Response:
-            self.assertEqual(request.url.path, "/usage/providers")
-            self.assertEqual(request.url.params["profile"], "victor")
-            self.assertEqual(request.headers["Authorization"], "Bearer relay-token")
-            self.assertEqual(
-                request.headers[plugin_api._DASHBOARD_PROXY_SECRET_HEADER],
-                "proxy-secret",
-            )
-            self.assertNotIn(plugin_api._TRANSPORT_SESSION_HEADER, request.headers)
-            self.assertNotIn("Cookie", request.headers)
-            return httpx.Response(200, json={"providers": []})
-
-        _install_mock_transport(self, handler)
-        with patch.object(plugin_api, "_dashboard_proxy_secret", return_value="proxy-secret"):
+        recorder = _RelayDispatchRecorder(response=JSONResponse({"providers": []}))
+        with patch.object(plugin_api, "_relay_endpoint", recorder):
             response = self.client.get(
                 "/transport/usage/providers?profile=victor",
                 headers={
                     plugin_api._TRANSPORT_SESSION_HEADER: "relay-token",
                     "Authorization": "Bearer dashboard-token",
+                    # The old proxy's request allow-list dropped Cookie along
+                    # with Authorization; _apply_session_auth now keeps that
+                    # promise in-process (asserted below), so the outer
+                    # Dashboard credential reaches no relay handler.
                     "Cookie": "session=dashboard-cookie",
                 },
             )
         self.assertEqual(response.status_code, 200)
+        # Direct dispatch to the relay route the transport path names.
+        self.assertEqual(recorder.calls, [("GET", "/usage/providers")])
+        headers = recorder.last_request.headers
+        # The dashboard's own credential is replaced by the relay session —
+        # exactly what the proxy's header allow-list used to guarantee.
+        self.assertEqual(headers["Authorization"], "Bearer relay-token")
+        # ...and the dashboard's cookie is dropped outright, the second
+        # credential that allow-list stripped. No relay handler reads Cookie
+        # (only secure_proxy does), but the docstring promised the drop, so
+        # the behavior now carries the assertion instead of prose.
+        self.assertNotIn("Cookie", headers)
+        # The ingress header itself now stays in the scope: in-process there
+        # is no hop left to rebuild a header set, so _apply_session_auth only
+        # swaps Authorization and drops Cookie. No relay handler reads this
+        # header — assert it survives the rewrite uncorrupted instead.
+        self.assertEqual(
+            headers[plugin_api._TRANSPORT_SESSION_HEADER], "relay-token",
+        )
+        # No hop → no hop credential: the deleted proxy-secret header must
+        # not reappear on the in-process request (this test never sends it).
+        self.assertNotIn("X-Hermes-Dashboard-Proxy-Secret", headers)
+        # The query string reaches the handler untouched.
+        self.assertEqual(recorder.last_request.query_params["profile"], "victor")
 
-    def test_binary_body_status_and_safe_response_headers_are_preserved(self) -> None:
+    def test_binary_body_and_partial_status_pass_through_dispatch(self) -> None:
+        """Migrated from ``test_binary_body_status_and_safe_response_headers_are_preserved``.
+
+        The proxy's response-header allow-list (which stripped e.g. Set-Cookie)
+        died with the hop — in-process the relay handler's response is returned
+        verbatim, and no relay handler emits Set-Cookie. The contract that
+        remains and is asserted here: the binary request body reaches the
+        relay handler byte-for-byte, and a non-2xx partial status with its
+        Content-Range and Content-Type comes back untouched.
+        """
         payload = b"\x00voice-bytes\xff"
-
-        def handler(request: httpx.Request) -> httpx.Response:
-            self.assertEqual(request.url.path, "/voice/transcribe")
-            self.assertEqual(request.content, payload)
-            return httpx.Response(
-                206,
-                content=b"partial",
-                headers={
-                    "Content-Type": "application/octet-stream",
-                    "Content-Range": "bytes 0-6/7",
-                    "Set-Cookie": "must-not-escape=1",
-                    "Connection": "close",
-                },
-            )
-
-        _install_mock_transport(self, handler)
-        with patch.object(plugin_api, "_dashboard_proxy_secret", return_value="proxy-secret"):
+        relay_response = Response(
+            content=b"partial",
+            status_code=206,
+            headers={
+                "Content-Type": "application/octet-stream",
+                "Content-Range": "bytes 0-6/7",
+            },
+        )
+        recorder = _RelayDispatchRecorder(response=relay_response, capture_body=True)
+        with patch.object(plugin_api, "_relay_endpoint", recorder):
             response = self.client.post(
                 "/transport/voice/transcribe",
                 content=payload,
@@ -237,23 +362,28 @@ class TransportIngressTests(PluginApiTestCase):
         self.assertEqual(response.status_code, 206)
         self.assertEqual(response.content, b"partial")
         self.assertEqual(response.headers["content-range"], "bytes 0-6/7")
-        self.assertNotIn("set-cookie", response.headers)
+        self.assertEqual(response.headers["content-type"], "application/octet-stream")
+        self.assertEqual(recorder.calls, [("POST", "/voice/transcribe")])
+        self.assertEqual(recorder.bodies, [payload])
 
-    def test_dynamic_profile_path_is_encoded_for_fixed_loopback_hop(self) -> None:
-        def handler(request: httpx.Request) -> httpx.Response:
-            self.assertEqual(request.url.host, "127.0.0.1")
-            self.assertEqual(request.url.port, plugin_api.RELAY_PORT)
-            self.assertEqual(request.url.path, "/api/profiles/my profile/soul")
-            self.assertEqual(request.url.raw_path, b"/api/profiles/my%20profile/soul")
-            return httpx.Response(200, json={"content": "soul"})
+    def test_dynamic_profile_path_reaches_relay_route_decoded(self) -> None:
+        """Migrated from ``test_dynamic_profile_path_is_encoded_for_fixed_loopback_hop``.
 
-        _install_mock_transport(self, handler)
-        with patch.object(plugin_api, "_dashboard_proxy_secret", return_value="proxy-secret"):
+        Percent-encoding the dynamic segment only mattered for re-serialising
+        the path onto the fixed ``127.0.0.1:8767`` URL — deleted with the hop.
+        In-process the router matches ``/transport/api/profiles/{name}/soul``
+        directly and hands the decoded path parameter to the relay endpoint.
+        """
+        recorder = _RelayDispatchRecorder(response=JSONResponse({"content": "soul"}))
+        with patch.object(plugin_api, "_relay_endpoint", recorder):
             response = self.client.get(
                 "/transport/api/profiles/my%20profile/soul",
                 headers={plugin_api._TRANSPORT_SESSION_HEADER: "relay-token"},
             )
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"content": "soul"})
+        self.assertEqual(recorder.calls, [("GET", "/api/profiles/{name}/soul")])
+        self.assertEqual(recorder.last_request.path_params["name"], "my profile")
 
     def test_admin_and_wildcard_routes_are_not_mounted(self) -> None:
         headers = {plugin_api._TRANSPORT_SESSION_HEADER: "relay-token"}
@@ -280,17 +410,22 @@ class TransportIngressTests(PluginApiTestCase):
         )
         self.assertEqual(response.status_code, 405)
 
-    def test_oversized_relay_response_is_rejected_from_content_length(self) -> None:
-        def handler(_request: httpx.Request) -> httpx.Response:
-            return httpx.Response(200, content=b"12345")
+    def test_oversized_transport_request_is_rejected_by_relay_body_gate(self) -> None:
+        """Migrated from ``test_oversized_relay_response_is_rejected_from_content_length``.
 
-        _install_mock_transport(self, handler)
-        with patch.object(plugin_api, "_TRANSPORT_RESPONSE_LIMIT", 4), patch.object(
-            plugin_api, "_dashboard_proxy_secret", return_value="proxy-secret"
-        ):
-            response = self.client.get("/transport/health")
-        self.assertEqual(response.status_code, 502)
-        self.assertIn("size limit", response.json()["detail"])
+        The 64MiB response cap belonged to the deleted proxy hop: responses
+        now stream from the relay handlers with no plugin-side limit. Its
+        documented replacement (see plugin_api's module docstring) is the
+        relay's own request gate — bodies over 2MiB are refused with 413
+        before any handler runs, instead of the hop's 502 "size limit".
+        """
+        oversized = b"x" * (2 * 1024 * 1024 + 1)
+        response = self.client.post(
+            "/transport/voice/transcribe",
+            content=oversized,
+            headers={plugin_api._TRANSPORT_SESSION_HEADER: "relay-token"},
+        )
+        self.assertEqual(response.status_code, 413)
 
 
 class DashboardWebSocketGuardDiscoveryTests(unittest.TestCase):
@@ -440,31 +575,44 @@ class TransportWebSocketAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
 
 class TransportWebSocketIntegrationTests(unittest.TestCase):
-    """Exercise the complete FastAPI -> aiohttp Relay WebSocket path."""
+    """Dashboard admission → in-process ``routes.transport_ws`` (no proxy hop).
+
+    Migrated from the aiohttp-on-a-port fixture: the relay now runs in this
+    process, so pairing/session auth, ping/pong and frame handling exercise
+    the real RelayCore singleton pinned by ``_start_core_lifecycle``, and a
+    per-test spy proves denied upgrades never reach the relay socket.
+    """
 
     prefix = "/base/api/plugins/hermes-relay"
 
     def setUp(self) -> None:
-        self.relay = _EphemeralRelay()
-        self.relay.start()
-        self.addCleanup(self.relay.stop)
-
-        environment = patch.dict(
-            os.environ,
-            {"HERMES_RELAY_DASHBOARD_PROXY_SECRET": "integration-test-secret"},
-        )
-        environment.start()
-        self.addCleanup(environment.stop)
-
-        relay_port = patch.object(plugin_api, "RELAY_PORT", self.relay.port)
-        relay_port.start()
-        self.addCleanup(relay_port.stop)
-
         enabled = patch.object(
             plugin_api, "_dashboard_plugin_is_enabled", return_value=True
         )
         enabled.start()
         self.addCleanup(enabled.stop)
+        self.core = get_core()
+        self.transport_ws_calls = self._spy_relay_transport_ws()
+
+    def _spy_relay_transport_ws(self) -> list[Any]:
+        """Record every hand-off to the in-process relay socket.
+
+        ``_run_relay_websocket`` may invoke ``routes.transport_ws`` only after
+        admission succeeds — the old suite asserted the same boundary against
+        an aiohttp relay client ("denied before relay connect").
+        """
+        routes = plugin_api._relay_routes()
+        real = routes.transport_ws
+        calls: list[Any] = []
+
+        async def spy(websocket: WebSocket) -> None:
+            calls.append(websocket)
+            await real(websocket)
+
+        patcher = patch.object(routes, "transport_ws", spy)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return calls
 
     @staticmethod
     def _auth_payload(**payload: str) -> dict[str, object]:
@@ -479,25 +627,14 @@ class TransportWebSocketIntegrationTests(unittest.TestCase):
             },
         }
 
-    def _client(self, *, include_echo: bool = False) -> TestClient:
+    def _client(self) -> TestClient:
         app = FastAPI()
         app.include_router(plugin_api.router, prefix=self.prefix)
-        if include_echo:
-            path = f"{self.prefix}/transport/echo-test"
-
-            @app.websocket(path)
-            async def echo_transport(websocket: WebSocket) -> None:
-                await plugin_api._proxy_transport_websocket(
-                    websocket,
-                    "/echo",
-                    require_session_header=False,
-                )
-
         return TestClient(app)
 
     def test_prefixed_ingress_pairs_reconnects_and_runs_guards_before_accept(self) -> None:
-        pairing_code = "ABC123"
-        self.assertTrue(self.relay.server.pairing.register_code(pairing_code))
+        pairing_code = "AAA111"
+        self.assertTrue(self.core.pairing.register_code(pairing_code))
         guard_events: list[tuple[str, str]] = []
 
         def request_allowed(websocket: WebSocket) -> bool:
@@ -520,6 +657,9 @@ class TransportWebSocketIntegrationTests(unittest.TestCase):
                 self.assertEqual(paired["type"], "auth.ok")
                 session_token = paired["payload"]["session_token"]
 
+                # Binary frames are not part of the relay protocol (TEXT-only,
+                # mirroring the aiohttp loop): they must not kill the pipe —
+                # the ping behind them still gets its pong.
                 socket.send_bytes(b"relay-binary-frame")
                 socket.send_json(
                     {
@@ -551,23 +691,52 @@ class TransportWebSocketIntegrationTests(unittest.TestCase):
                 ("auth", "CONNECTING"),
             ],
         )
+        # Both admitted connections were handed to the relay socket.
+        self.assertEqual(len(self.transport_ws_calls), 2)
         deadline = time.monotonic() + 2
-        while self.relay.server.client_count and time.monotonic() < deadline:
+        while self.core.client_count and time.monotonic() < deadline:
             time.sleep(0.01)
-        self.assertEqual(self.relay.server.client_count, 0)
+        self.assertEqual(self.core.client_count, 0)
 
-    def test_binary_and_relay_close_are_forwarded_bidirectionally(self) -> None:
+    def test_binary_frames_skipped_and_relay_close_reaches_client(self) -> None:
+        """Migrated from ``test_binary_and_relay_close_are_forwarded_bidirectionally``.
+
+        The generic ``/echo`` proxy websocket (and its bidirectional frame
+        forwarder) was deleted with the :8767 hop — ``/transport/ws`` is now
+        the relay's own TEXT-only protocol socket. What must hold in the new
+        contract: a binary frame is skipped without killing the connection
+        (aiohttp parity), and a relay-side close — here the 4MiB per-message
+        gate, close code 1009 — propagates through the Dashboard admission
+        wrapper to the client.
+        """
         guards = (lambda _ws: True, lambda _ws: True)
-        path = f"{self.prefix}/transport/echo-test"
+        pairing_code = "BBB222"
+        self.assertTrue(self.core.pairing.register_code(pairing_code))
+        path = f"{self.prefix}/transport/ws"
         with patch.object(
             plugin_api, "_dashboard_ws_guards", return_value=guards
-        ), self._client(include_echo=True) as client:
+        ), self._client() as client:
             with client.websocket_connect(path) as socket:
+                socket.send_json(self._auth_payload(pairing_code=pairing_code))
+                self.assertEqual(socket.receive_json()["type"], "auth.ok")
+
                 socket.send_bytes(b"\x00relay\xff")
-                self.assertEqual(socket.receive_bytes(), b"\x00relay\xff")
+                socket.send_json(
+                    {
+                        "channel": "system",
+                        "type": "ping",
+                        "id": "ping-2",
+                        "payload": {"ts": 7},
+                    }
+                )
+                self.assertEqual(socket.receive_json()["type"], "pong")
+
+                socket.send_text("x" * (plugin_api._TRANSPORT_WS_LIMIT + 1))
                 close = socket.receive()
                 self.assertEqual(close["type"], "websocket.close")
-                self.assertEqual(close["code"], 1001)
+                self.assertEqual(close["code"], 1009)
+
+        self.assertEqual(len(self.transport_ws_calls), 1)
 
     def test_single_use_ticket_replay_is_denied_before_relay_connect(self) -> None:
         tickets = {"fresh-ticket"}
@@ -613,7 +782,7 @@ class TransportWebSocketIntegrationTests(unittest.TestCase):
                 self.assertEqual(socket.accepted_subprotocol, "hermes-gateway-v1")
                 socket.send_json(
                     self._auth_payload(
-                        session_token=self.relay.server.sessions.create_session(
+                        session_token=self.core.sessions.create_session(
                             "Hermetic phone", "hermetic-phone-1"
                         ).token
                     )
@@ -626,6 +795,9 @@ class TransportWebSocketIntegrationTests(unittest.TestCase):
             self.assertEqual(denied.exception.code, 1008)
 
         self.assertEqual(guard_events, ["request", "auth", "request", "auth"])
+        # The replayed ticket never reached the relay: exactly the first,
+        # admitted connection was handed to routes.transport_ws.
+        self.assertEqual(len(self.transport_ws_calls), 1)
 
     def test_missing_dashboard_helpers_denies_upgrade_without_relay_client(self) -> None:
         path = f"{self.prefix}/transport/ws"
@@ -636,41 +808,182 @@ class TransportWebSocketIntegrationTests(unittest.TestCase):
                 with client.websocket_connect(path):
                     pass
         self.assertEqual(denied.exception.code, 1011)
-        self.assertEqual(self.relay.server.client_count, 0)
+        self.assertEqual(self.core.client_count, 0)
+        # Denied before admission → the relay socket was never invoked.
+        self.assertEqual(self.transport_ws_calls, [])
+
+    # --- /transport/voice/* — the Android ingress voice upgrades -----------
+
+    def _spy_voice_ws(self, handler_name: str) -> list[dict[str, Any]]:
+        """Record hand-offs to one ported ``routes`` voice handler.
+
+        The /transport/voice/* alias must reach the handler the pre-Option-A
+        proxy dialed over loopback — the migration once called a never-ported
+        helper instead and raised ``AttributeError`` through the upgrade.
+        The spy captures the credential the handler would read at hand-off
+        time and accepts so the session can close cleanly.
+        """
+        routes = plugin_api._relay_routes()
+        calls: list[dict[str, Any]] = []
+
+        async def spy(websocket: WebSocket) -> None:
+            calls.append(
+                {
+                    "authorization": websocket.headers.get("authorization"),
+                    "cookie": websocket.headers.get("cookie"),
+                    "session_id": websocket.path_params.get("session_id"),
+                }
+            )
+            await websocket.accept()
+
+        patcher = patch.object(routes, handler_name, spy)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return calls
+
+    def test_transport_voice_upgrades_reach_the_ported_voice_handlers(self) -> None:
+        """Regression: each /transport/voice/* upgrade must hand off to its
+        routes.py voice handler (no AttributeError), with the ingress session
+        rewritten into ``Authorization: Bearer`` and no outer Cookie."""
+        guards = (Mock(return_value=True), Mock(return_value=True))
+        cases = (
+            ("output", "_voice_output_ws"),
+            ("realtime", "_voice_realtime_ws"),
+            ("realtime-agent", "_voice_realtime_agent_ws"),
+        )
+        with patch.object(
+            plugin_api, "_dashboard_ws_guards", return_value=guards
+        ), self._client() as client:
+            for segment, handler_name in cases:
+                with self.subTest(segment=segment):
+                    calls = self._spy_voice_ws(handler_name)
+                    session_id = f"sess-{segment}-" + "a" * 16
+                    with client.websocket_connect(
+                        f"{self.prefix}/transport/voice/{segment}/{session_id}",
+                        headers={
+                            plugin_api._TRANSPORT_SESSION_HEADER: "relay-token",
+                            "Cookie": "session=dashboard-cookie",
+                        },
+                    ):
+                        pass
+                    self.assertEqual(len(calls), 1)
+                    self.assertEqual(
+                        calls[0]["authorization"], "Bearer relay-token"
+                    )
+                    self.assertIsNone(calls[0]["cookie"])
+                    self.assertEqual(calls[0]["session_id"], session_id)
+        # Both guards admitted every one of the three upgrades, and the main
+        # relay transport socket — a different route, a different contract —
+        # was never touched.
+        self.assertEqual(guards[0].call_count, len(cases))
+        self.assertEqual(guards[1].call_count, len(cases))
+        self.assertEqual(self.transport_ws_calls, [])
+
+    def test_transport_voice_gates_run_before_the_voice_handler(self) -> None:
+        """Malformed session id fails before the Dashboard guards; a missing
+        ingress session header fails right after them — either way the voice
+        handler never receives the socket."""
+        guards = (Mock(return_value=True), Mock(return_value=True))
+        calls = self._spy_voice_ws("_voice_output_ws")
+        with patch.object(
+            plugin_api, "_dashboard_ws_guards", return_value=guards
+        ), self._client() as client:
+            with self.assertRaises(WebSocketDisconnect) as denied:
+                with client.websocket_connect(
+                    f"{self.prefix}/transport/voice/output/too-short"
+                ):
+                    pass
+            self.assertEqual(denied.exception.code, 1008)
+            guards[0].assert_not_called()
+
+            with self.assertRaises(WebSocketDisconnect) as denied:
+                with client.websocket_connect(
+                    f"{self.prefix}/transport/voice/output/{'b' * 32}"
+                ):
+                    pass
+            self.assertEqual(denied.exception.code, 1008)
+            guards[0].assert_called_once()
+        self.assertEqual(calls, [])
+
+    def test_transport_voice_echoes_guard_selected_subprotocol(self) -> None:
+        """The guard-selected subprotocol is echoed at accept before hand-off
+        (the old proxy did the same), and the handler's own accept becomes a
+        no-op instead of a double-accept crash."""
+        def request_allowed(_websocket: WebSocket) -> bool:
+            return True
+
+        def auth_ok(websocket: WebSocket) -> bool:
+            # setattr: the real dashboard guard stashes its selection here and
+            # _admit_transport_websocket reads it back via getattr.
+            setattr(websocket, "_hermes_ws_subprotocol", "hermes-gateway-v1")
+            return True
+
+        calls = self._spy_voice_ws("_voice_output_ws")
+        with patch.object(
+            plugin_api,
+            "_dashboard_ws_guards",
+            return_value=(request_allowed, auth_ok),
+        ), self._client() as client:
+            with client.websocket_connect(
+                f"{self.prefix}/transport/voice/output/{'c' * 32}",
+                headers={
+                    plugin_api._TRANSPORT_SESSION_HEADER: "relay-token",
+                    "sec-websocket-protocol": "hermes-gateway-v1",
+                },
+            ) as socket:
+                self.assertEqual(
+                    socket.accepted_subprotocol, "hermes-gateway-v1"
+                )
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(
+            calls[0]["authorization"], "Bearer relay-token"
+        )
+        self.assertEqual(self.transport_ws_calls, [])
 
 # ---------------------------------------------------------------------------
-# 2xx passthrough
+# Management routes: direct dispatch to the relay, in-process
 # ---------------------------------------------------------------------------
 
 
 class OverviewTests(PluginApiTestCase):
-    def test_overview_forwards_relay_json(self) -> None:
+    def test_overview_dispatches_to_relay_info_in_process(self) -> None:
         payload = {"version": "0.5.0", "uptime_seconds": 42, "health": "ok"}
-
-        def handler(request: httpx.Request) -> httpx.Response:
-            self.assertEqual(request.url.path, "/relay/info")
-            self.assertEqual(request.url.host, "127.0.0.1")
-            self.assertEqual(request.url.port, plugin_api.RELAY_PORT)
-            return httpx.Response(200, json=payload)
-
-        _install_mock_transport(self, handler)
-        resp = self.client.get("/overview")
+        captured = _install_no_hop_tripwire(self)
+        recorder = _RelayDispatchRecorder(response=JSONResponse(payload))
+        with patch.object(plugin_api, "_relay_endpoint", recorder):
+            resp = self.client.get("/overview")
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json(), payload)
+        # Direct dispatch: /overview → relay GET /relay/info, no hop.
+        self.assertEqual(recorder.calls, [("GET", "/relay/info")])
+        self.assertEqual(captured, [])
+
+    def test_overview_gates_non_loopback_caller_without_relay_session(self) -> None:
+        # Real dispatch: handle_relay_info's bearer gate now surfaces
+        # directly from the in-process relay.
+        resp = self.client.get("/overview")
+        self.assertEqual(resp.status_code, 401)
+        self.assertIn("Bearer", resp.json()["detail"])
 
 
 class SessionsTests(PluginApiTestCase):
-    def test_sessions_forwards_relay_json(self) -> None:
-        payload = {"sessions": [{"prefix": "abc12345", "paired_at": 1_700_000_000}]}
-
-        def handler(request: httpx.Request) -> httpx.Response:
-            self.assertEqual(request.url.path, "/sessions")
-            return httpx.Response(200, json=payload)
-
-        _install_mock_transport(self, handler)
-        resp = self.client.get("/sessions")
+    def test_sessions_served_by_mounted_relay_router_in_process(self) -> None:
+        # GET /sessions is no longer proxied: the relay router mounted into
+        # this app serves it directly — the co-hosted-dashboard branch
+        # (loopback caller, no bearer) of handle_sessions_list.
+        captured = _install_no_hop_tripwire(self)
+        loopback_client = _build_client(peer=("127.0.0.1", 50000))
+        resp = loopback_client.get("/sessions")
         self.assertEqual(resp.status_code, 200)
-        self.assertEqual(resp.json(), payload)
+        self.assertIsInstance(resp.json()["sessions"], list)
+        self.assertEqual(captured, [])
+
+    def test_sessions_require_relay_bearer_for_non_loopback_callers(self) -> None:
+        # Real dispatch on the mounted route: the relay's 401 gate answers
+        # straight through (raw relay body, not a proxy translation).
+        resp = self.client.get("/sessions")
+        self.assertEqual(resp.status_code, 401)
+        self.assertIn("Bearer", resp.text)
 
 
 class ProviderUsageTests(PluginApiTestCase):
@@ -710,38 +1023,50 @@ class ProviderUsageTests(PluginApiTestCase):
 
 class BridgeActivityTests(PluginApiTestCase):
     def test_limit_param_is_forwarded(self) -> None:
-        def handler(request: httpx.Request) -> httpx.Response:
-            self.assertEqual(request.url.path, "/bridge/activity")
-            self.assertEqual(request.url.params.get("limit"), "5")
-            return httpx.Response(200, json={"activity": []})
-
-        captured = _install_mock_transport(self, handler)
-        resp = self.client.get("/bridge-activity", params={"limit": 5})
+        recorder = _RelayDispatchRecorder(response=JSONResponse({"activity": []}))
+        with patch.object(plugin_api, "_relay_endpoint", recorder):
+            resp = self.client.get("/bridge-activity", params={"limit": 5})
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json(), {"activity": []})
-        self.assertEqual(len(captured), 1)
+        # Direct dispatch: /bridge-activity → relay GET /bridge/activity,
+        # with the caller's query string preserved.
+        self.assertEqual(recorder.calls, [("GET", "/bridge/activity")])
+        self.assertEqual(recorder.last_request.url.query, "limit=5")
 
     def test_no_limit_param_omits_query(self) -> None:
-        def handler(request: httpx.Request) -> httpx.Response:
-            self.assertNotIn("limit", request.url.params)
-            return httpx.Response(200, json={"activity": []})
-
-        _install_mock_transport(self, handler)
-        resp = self.client.get("/bridge-activity")
+        recorder = _RelayDispatchRecorder(response=JSONResponse({"activity": []}))
+        with patch.object(plugin_api, "_relay_endpoint", recorder):
+            resp = self.client.get("/bridge-activity")
         self.assertEqual(resp.status_code, 200)
+        self.assertEqual(recorder.calls, [("GET", "/bridge/activity")])
+        self.assertEqual(recorder.last_request.url.query, "")
+
+    def test_non_loopback_caller_is_forbidden_by_relay_handler(self) -> None:
+        # Real dispatch: the relay handler's loopback gate answers directly —
+        # the new 403 surface that used to be invisible behind the proxy.
+        resp = self.client.get("/bridge-activity")
+        self.assertEqual(resp.status_code, 403)
+        self.assertIn("loopback only", resp.json()["detail"])
 
 
 class MediaTests(PluginApiTestCase):
     def test_include_expired_flag_forwards_true(self) -> None:
-        def handler(request: httpx.Request) -> httpx.Response:
-            self.assertEqual(request.url.path, "/media/inspect")
-            self.assertEqual(request.url.params.get("include_expired"), "true")
-            return httpx.Response(200, json={"media": []})
-
-        _install_mock_transport(self, handler)
-        resp = self.client.get("/media", params={"include_expired": "true"})
+        recorder = _RelayDispatchRecorder(response=JSONResponse({"media": []}))
+        with patch.object(plugin_api, "_relay_endpoint", recorder):
+            resp = self.client.get("/media", params={"include_expired": "true"})
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json(), {"media": []})
+        self.assertEqual(recorder.calls, [("GET", "/media/inspect")])
+        self.assertEqual(
+            recorder.last_request.query_params.get("include_expired"), "true"
+        )
+
+    def test_non_loopback_caller_is_forbidden_by_relay_handler(self) -> None:
+        # Real dispatch: handle_media_inspect's loopback gate surfaces
+        # directly from the in-process relay.
+        resp = self.client.get("/media", params={"include_expired": "true"})
+        self.assertEqual(resp.status_code, 403)
+        self.assertIn("loopback only", resp.json()["detail"])
 
 
 # ---------------------------------------------------------------------------
@@ -764,49 +1089,75 @@ class PushTests(PluginApiTestCase):
 
 
 # ---------------------------------------------------------------------------
-# Error translation
+# Relay status passthrough — what survives from the old error translation
 # ---------------------------------------------------------------------------
+#
+# The proxy's connect/timeout/5xx → 502 "relay unreachable at 127.0.0.1:PORT"
+# translation died with the :8767 hop: in-process there is no relay that can
+# be unreachable. What the dispatcher still guarantees is asserted below —
+# relay statuses pass through verbatim, and a route the in-process table does
+# not serve fails closed with 502 instead of falling through.
 
 
 class RelayErrorTests(PluginApiTestCase):
-    def test_timeout_becomes_502_with_informative_detail(self) -> None:
-        def handler(request: httpx.Request) -> httpx.Response:
-            raise httpx.TimeoutException("timed out", request=request)
-
-        _install_mock_transport(self, handler)
-        resp = self.client.get("/overview")
-        self.assertEqual(resp.status_code, 502)
-        detail = resp.json()["detail"]
-        self.assertIn("relay unreachable", detail)
-        self.assertIn(f"127.0.0.1:{plugin_api.RELAY_PORT}", detail)
-
-    def test_connection_error_becomes_502(self) -> None:
-        def handler(request: httpx.Request) -> httpx.Response:
-            raise httpx.ConnectError("connection refused", request=request)
-
-        _install_mock_transport(self, handler)
-        resp = self.client.get("/sessions")
-        self.assertEqual(resp.status_code, 502)
-        self.assertIn("relay unreachable", resp.json()["detail"])
-
-    def test_relay_5xx_becomes_502(self) -> None:
-        def handler(request: httpx.Request) -> httpx.Response:
-            return httpx.Response(503, text="relay overloaded")
-
-        _install_mock_transport(self, handler)
-        resp = self.client.get("/overview")
-        self.assertEqual(resp.status_code, 502)
-        self.assertIn("relay unreachable", resp.json()["detail"])
-
     def test_relay_404_passes_through(self) -> None:
-        def handler(request: httpx.Request) -> httpx.Response:
-            return httpx.Response(404, json={"error": "not found"})
-
-        _install_mock_transport(self, handler)
-        resp = self.client.get("/overview")
+        recorder = _RelayDispatchRecorder(
+            response=Response(content=b'{"error": "not found"}', status_code=404)
+        )
+        with patch.object(plugin_api, "_relay_endpoint", recorder):
+            resp = self.client.get("/overview")
         self.assertEqual(resp.status_code, 404)
         # FastAPI wraps HTTPException detail in {"detail": ...}.
         self.assertEqual(resp.json(), {"detail": {"error": "not found"}})
+        self.assertEqual(recorder.calls, [("GET", "/relay/info")])
+
+    def test_relay_5xx_passes_through_with_relay_status(self) -> None:
+        """Migrated from ``test_relay_5xx_becomes_502``.
+
+        The hop translated relay 5xx into 502 "relay unreachable"; in-process
+        ``_relay_json`` keeps the relay's own status and body detail.
+        """
+        recorder = _RelayDispatchRecorder(
+            response=Response(content=b"relay overloaded", status_code=503)
+        )
+        with patch.object(plugin_api, "_relay_endpoint", recorder):
+            resp = self.client.get("/overview")
+        self.assertEqual(resp.status_code, 503)
+        self.assertEqual(resp.json()["detail"], "relay overloaded")
+
+    def test_management_dispatch_opens_no_hop_that_could_time_out(self) -> None:
+        """Migrated from ``test_timeout_becomes_502_with_informative_detail``.
+
+        The hop's timeout → 502 translation cannot exist anymore: dispatch
+        runs the relay handler in the same process. Proven here with an
+        httpx tripwire (any outbound hop fails the test) while a loopback
+        caller — the shape the Dashboard presents in production — receives
+        the real relay ``/relay/info`` payload.
+        """
+        captured = _install_no_hop_tripwire(self)
+        loopback_client = _build_client(peer=("127.0.0.1", 50000))
+        resp = loopback_client.get("/overview")
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("protocol_version", resp.json())
+        self.assertEqual(captured, [])
+
+    def test_unroutable_relay_dispatch_fails_closed_with_502(self) -> None:
+        """Migrated from ``test_connection_error_becomes_502``.
+
+        A refused connection to the deleted listener is impossible now; the
+        remaining failure surface is a route the in-process table does not
+        serve. That must fail closed with 502 and an informative detail
+        rather than falling through to another path.
+        """
+        routes = plugin_api._relay_routes()
+        with patch.object(routes, "_HTTP_ROUTES", ()), patch.object(
+            plugin_api, "_RELAY_ENDPOINTS", {}
+        ):
+            resp = self.client.get("/overview")
+        self.assertEqual(resp.status_code, 502)
+        detail = resp.json()["detail"]
+        self.assertIn("relay route not available", detail)
+        self.assertIn("/relay/info", detail)
 
 
 class PairingRouteTests(PluginApiTestCase):
@@ -820,9 +1171,27 @@ class PairingRouteTests(PluginApiTestCase):
         plugin_api._hermes_home = lambda: Path(self._tmpdir.name)
         self.addCleanup(lambda: setattr(plugin_api, "_hermes_home", original))
 
+    @staticmethod
+    def _mint_recorder() -> _RelayDispatchRecorder:
+        """Capture the body POST /pairing would dispatch to /pairing/mint.
+
+        The old suite asserted against ``_proxy``'s ``json=`` kwarg; the
+        in-process seam serializes the normalized body onto the request, so
+        reading it back from the captured request verifies the same contract.
+        """
+        return _RelayDispatchRecorder(
+            response=JSONResponse({"ok": True}), capture_body=True
+        )
+
+    def _forwarded(self, recorder: _RelayDispatchRecorder) -> dict:
+        self.assertEqual(recorder.calls, [("POST", "/pairing/mint")])
+        import json
+
+        return json.loads(recorder.bodies[0])
+
     def test_cli_ui_invite_explicitly_includes_direct_relay_compatibility(self) -> None:
-        proxy = AsyncMock(return_value={"ok": True})
-        with patch.object(plugin_api, "_proxy", proxy), patch(
+        recorder = self._mint_recorder()
+        with patch.object(plugin_api, "_relay_endpoint", recorder), patch(
             "plugin.pair.read_server_config",
             return_value={"enabled": False, "host": "192.168.1.50", "port": 8642, "tls": False},
         ), patch(
@@ -834,15 +1203,15 @@ class PairingRouteTests(PluginApiTestCase):
                 "dashboard_url": "http://192.168.1.50:9119",
             })
         self.assertEqual(response.status_code, 200)
-        forwarded = proxy.await_args.kwargs["json"]
+        forwarded = self._forwarded(recorder)
         self.assertTrue(forwarded["legacy_direct_relay"])
         self.assertFalse(forwarded["api_enabled"])
         direct = [route for route in forwarded["endpoints"] if route["role"] == "legacy_direct"]
         self.assertEqual(direct[0]["relay"]["url"], "ws://192.168.1.50:8767")
 
     def test_cli_ui_invite_does_not_infer_public_relay_from_dashboard_origin(self) -> None:
-        proxy = AsyncMock(return_value={"ok": True})
-        with patch.object(plugin_api, "_proxy", proxy), patch(
+        recorder = self._mint_recorder()
+        with patch.object(plugin_api, "_relay_endpoint", recorder), patch(
             "plugin.pair.read_server_config",
             return_value={"enabled": False, "host": "192.168.1.50", "port": 8642, "tls": False},
         ), patch(
@@ -855,15 +1224,15 @@ class PairingRouteTests(PluginApiTestCase):
                 "public_url": "https://dashboard.example.com",
             })
         self.assertEqual(response.status_code, 200)
-        endpoints = proxy.await_args.kwargs["json"]["endpoints"]
+        endpoints = self._forwarded(recorder)["endpoints"]
         urls = [route["relay"]["url"] for route in endpoints]
         self.assertIn("wss://dashboard.example.com/api/plugins/hermes-relay/transport", urls)
         self.assertIn("ws://192.168.1.50:8767", urls)
         self.assertNotIn("wss://dashboard.example.com:8767", urls)
 
     def test_dashboard_origin_and_public_route_flow_to_relay_mint(self) -> None:
-        proxy = AsyncMock(return_value={"ok": True})
-        with patch.object(plugin_api, "_proxy", proxy), patch(
+        recorder = self._mint_recorder()
+        with patch.object(plugin_api, "_relay_endpoint", recorder), patch(
             "plugin.pair.read_server_config",
             return_value={"enabled": False, "host": "127.0.0.1", "port": 8642, "tls": False},
         ), patch(
@@ -877,7 +1246,7 @@ class PairingRouteTests(PluginApiTestCase):
             })
 
         self.assertEqual(response.status_code, 200)
-        forwarded = proxy.await_args.kwargs["json"]
+        forwarded = self._forwarded(recorder)
         self.assertEqual(forwarded["dashboard_url"], "https://public.example/base")
         self.assertFalse(forwarded.get("legacy_direct_relay", False))
         self.assertEqual(forwarded["endpoints"], [{
@@ -896,8 +1265,8 @@ class PairingRouteTests(PluginApiTestCase):
             "url": "https://legacy.example/relay",
             "legacy_direct_relay": True,
         })
-        proxy = AsyncMock(return_value={"ok": True})
-        with patch.object(plugin_api, "_proxy", proxy), patch(
+        recorder = self._mint_recorder()
+        with patch.object(plugin_api, "_relay_endpoint", recorder), patch(
             "plugin.pair.read_server_config",
             return_value={"enabled": False, "host": "127.0.0.1", "port": 8642, "tls": False},
         ), patch(
@@ -907,7 +1276,7 @@ class PairingRouteTests(PluginApiTestCase):
             response = self.client.post("/pairing", json={"mode": "public"})
 
         self.assertEqual(response.status_code, 200)
-        forwarded = proxy.await_args.kwargs["json"]
+        forwarded = self._forwarded(recorder)
         self.assertTrue(forwarded["legacy_direct_relay"])
         roles = [candidate["role"] for candidate in forwarded["endpoints"]]
         self.assertEqual(roles, ["public_legacy", "legacy_direct"])
@@ -916,9 +1285,13 @@ class PairingRouteTests(PluginApiTestCase):
             "wss://legacy.example/relay",
         )
 
-    def test_dashboard_pairing_rejects_plaintext_public_url_before_proxy(self) -> None:
-        proxy = AsyncMock(return_value={"ok": True})
-        with patch.object(plugin_api, "_proxy", proxy), patch(
+    def test_dashboard_pairing_rejects_plaintext_public_url_before_dispatch(self) -> None:
+        """Renamed from ``..._rejects_plaintext_public_url_before_proxy``:
+        the proxy is gone — rejection must happen before any relay dispatch
+        (``/pairing/mint`` is never reached), not merely before a hop.
+        """
+        recorder = self._mint_recorder()
+        with patch.object(plugin_api, "_relay_endpoint", recorder), patch(
             "plugin.pair.read_server_config",
             return_value={"enabled": False, "host": "127.0.0.1", "port": 8642, "tls": False},
         ), patch(
@@ -932,7 +1305,7 @@ class PairingRouteTests(PluginApiTestCase):
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("https", response.json()["detail"])
-        proxy.assert_not_awaited()
+        self.assertEqual(recorder.calls, [])
 
 
 # ---------------------------------------------------------------------------
@@ -1113,24 +1486,48 @@ class RemoteAccessProbeTests(PluginApiTestCase):
 
 class RemoteAccessStatusTests(PluginApiTestCase):
     def test_configured_but_failed_secure_link_is_not_reported_as_disabled(self) -> None:
-        with patch.object(plugin_api, "_proxy_get", new=AsyncMock(return_value={
-            "secure_link": {"enabled": True, "status": "unavailable"},
-        })), patch.object(plugin_api, "_tailscale_status_dict", return_value={}), patch.object(plugin_api, "_canonical_upstream_present", return_value=False):
+        # The status route reads the relay's /health in-process; stub the
+        # dispatch seam with the "configured but listener down" payload the
+        # old suite fed through _proxy_get.
+        recorder = _RelayDispatchRecorder(
+            response=JSONResponse({"secure_link": {"enabled": True, "status": "unavailable"}})
+        )
+        with patch.object(plugin_api, "_relay_endpoint", recorder), patch.object(
+            plugin_api, "_tailscale_status_dict", return_value={}
+        ), patch.object(plugin_api, "_canonical_upstream_present", return_value=False):
             response = self.client.get("/remote-access/status")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(recorder.calls, [("GET", "/health")])
         self.assertEqual(response.json()["secure_link"]["state"], "unavailable")
         self.assertFalse(response.json()["secure_link"]["enabled"])
 
-    def test_secure_link_preflight_uses_running_relay_and_preserves_report(self) -> None:
+    def test_secure_link_preflight_dispatches_to_running_relay(self) -> None:
+        """Reworked from ``test_secure_link_preflight_uses_running_relay_and_preserves_report``.
+
+        The report must come from the relay's own read-only preflight
+        (direct dispatch to GET /secure-link/preflight with the raw query
+        untouched) — the proxy hop and its 15s read timeout are gone with
+        the hop, so only the routing and query contract remains to assert.
+        """
         report = {"schema_version": 1, "read_only": True, "state": "needs_attention", "checks": []}
-        captured = _install_mock_transport(self, lambda request: httpx.Response(200, json=report))
-        response = self.client.get("/remote-access/secure-link/preflight", params={"host": "relay.example", "port": "9443"})
+        recorder = _RelayDispatchRecorder(response=JSONResponse(report))
+        with patch.object(plugin_api, "_relay_endpoint", recorder):
+            response = self.client.get(
+                "/remote-access/secure-link/preflight",
+                params={"host": "relay.example", "port": "9443"},
+            )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), report)
-        self.assertEqual(captured[0].url.host, "127.0.0.1")
-        self.assertEqual(captured[0].url.path, "/secure-link/preflight")
-        self.assertEqual(captured[0].url.params["host"], "relay.example")
-        self.assertEqual(captured[0].url.params["port"], "9443")
-        self.assertEqual(captured[0].extensions["timeout"]["read"], 15.0)
+        self.assertEqual(recorder.calls, [("GET", "/secure-link/preflight")])
+        self.assertEqual(recorder.last_request.query_params["host"], "relay.example")
+        self.assertEqual(recorder.last_request.query_params["port"], "9443")
+
+    def test_secure_link_preflight_is_forbidden_for_non_loopback_caller(self) -> None:
+        # Real dispatch: handle_secure_link_preflight's loopback gate is the
+        # new 403 surface in front of the relay's preflight report.
+        response = self.client.get("/remote-access/secure-link/preflight")
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("loopback only", response.json()["detail"])
 
     def test_status_surfaces_tailscale_dict_and_public_pin(self) -> None:
         # Monkey-patch the tailscale helper so the test doesn't shell out.
@@ -1148,14 +1545,13 @@ class RemoteAccessStatusTests(PluginApiTestCase):
         self.addCleanup(lambda: setattr(ts_mod, "status", orig_status))
         self.addCleanup(lambda: setattr(ts_mod, "canonical_upstream_present", orig_canonical))
 
-        def handler(request: httpx.Request) -> httpx.Response:
-            self.assertEqual(request.url.path, "/health")
-            return httpx.Response(200, json={"status": "ok"})
-
-        _install_mock_transport(self, handler)
-
-        resp = self.client.get("/remote-access/status")
+        # Direct dispatch to relay GET /health (previously asserted against
+        # the httpx hop's URL — now recorded at the in-process seam).
+        recorder = _RelayDispatchRecorder(response=JSONResponse({"status": "ok"}))
+        with patch.object(plugin_api, "_relay_endpoint", recorder):
+            resp = self.client.get("/remote-access/status")
         self.assertEqual(resp.status_code, 200)
+        self.assertEqual(recorder.calls, [("GET", "/health")])
         body = resp.json()
         self.assertEqual(body["tailscale"]["hostname"], "hermes.tail1234.ts.net")
         self.assertTrue(body["tailscale"]["legacy_8767_active"])
@@ -1167,28 +1563,28 @@ class RemoteAccessStatusTests(PluginApiTestCase):
     def test_status_surfaces_secure_link_without_exposing_pin(self) -> None:
         from plugin.relay import tailscale as ts_mod
 
-        def handler(request: httpx.Request) -> httpx.Response:
-            self.assertEqual(request.url.path, "/health")
-            return httpx.Response(200, json={
-                "status": "ok",
-                "secure_proxy": {
-                    "role": "plugin_proxy",
-                    "recommended": True,
-                    "security": "pinned_tls",
-                    "proxy": {
-                        "url": "https://relay.example:9443",
-                        "pin_sha256": "sha256/secret-pin-material",
-                        "surfaces": ["relay", "api", "dashboard"],
-                    },
+        # Relay /health advertises the Secure Link candidate; the pin
+        # material must never surface in the dashboard payload.
+        health = JSONResponse({
+            "status": "ok",
+            "secure_proxy": {
+                "role": "plugin_proxy",
+                "recommended": True,
+                "security": "pinned_tls",
+                "proxy": {
+                    "url": "https://relay.example:9443",
+                    "pin_sha256": "sha256/secret-pin-material",
+                    "surfaces": ["relay", "api", "dashboard"],
                 },
-            })
-
-        _install_mock_transport(self, handler)
-        with patch.object(ts_mod, "status", return_value=None), patch.object(
-            ts_mod, "canonical_upstream_present", return_value=False
-        ):
+            },
+        })
+        recorder = _RelayDispatchRecorder(response=health)
+        with patch.object(plugin_api, "_relay_endpoint", recorder), patch.object(
+            ts_mod, "status", return_value=None
+        ), patch.object(ts_mod, "canonical_upstream_present", return_value=False):
             resp = self.client.get("/remote-access/status")
         self.assertEqual(resp.status_code, 200)
+        self.assertEqual(recorder.calls, [("GET", "/health")])
         secure_link = resp.json()["secure_link"]
         self.assertTrue(secure_link["enabled"])
         self.assertEqual(secure_link["url"], "https://relay.example:9443")

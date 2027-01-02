@@ -2,18 +2,19 @@
 //
 // Hermes voice mode is configured server-side in `~/.hermes/config.yaml`
 // (stt.provider / tts.provider). The relay exposes that configuration
-// through three HTTP endpoints on the same port as WSS:
+// through HTTP routes reached at `<transport base>/voice/…`:
 //   GET  /voice/config              — basic STT+TTS provider snapshot
 //   GET  /voice/realtime/config     — realtime/WS speech-to-speech surface
 //   POST /voice/transcribe          — multipart audio → text   (future)
 //   POST /voice/synthesize          — text → audio/mpeg bytes  (future)
 //
 // `voice status` calls the two GET routes and prints what the user has
-// configured. Auth is `Authorization: Bearer <session_token>` pulled from
-// the local session store, mirroring `devices.ts`. Voice grants
-// (`voice:config`, `voice:stt`, `voice:tts`, `voice:realtime`) are minted
-// with no expiry at pair time (plugin/relay/auth.py:129), so any paired
-// session can probe these without an extra consent step.
+// configured. Auth is the stored session token presented as both
+// `X-Hermes-Relay-Session` (Dashboard ingress contract) and
+// `Authorization: Bearer` (direct relay), mirroring `devices.ts`. Voice
+// grants (`voice:config`, `voice:stt`, `voice:tts`, `voice:realtime`) are
+// minted with no expiry at pair time (plugin/relay/auth.py:129), so any
+// paired session can probe these without an extra consent step.
 //
 // Sub-verb shape mirrors `devices`:
 //   hermes-relay voice                (alias for `voice status`)
@@ -45,6 +46,7 @@ import { asRpcResult, rpcErrorMessage } from '../lib/rpc.js'
 import { theme as makeTheme, type Theme } from '../lib/theme.js'
 import { printUsage, unknownSubcommand, type UsageSpec } from '../lib/usage.js'
 import { resolveFirstRunUrl } from '../relayUrlPrompt.js'
+import { relayHttpBase, relaySessionHeaders } from '../relayHttp.js'
 import { SessionResumeDrain } from '../resumeDrain.js'
 import { deleteSession, getSession, listSessions, saveSession } from '../remoteSessions.js'
 import { RelayTransport } from '../transport/RelayTransport.js'
@@ -121,17 +123,9 @@ interface RealtimeVoiceConfigResponse {
   error?: string
 }
 
-/** `ws(s)://host:port` → `http(s)://host:port` — voice routes are HTTP. */
-function wsToHttp(url: string): string {
-  const trimmed = url.trim()
-  if (trimmed.startsWith('wss://')) {
-    return 'https://' + trimmed.slice('wss://'.length)
-  }
-  if (trimmed.startsWith('ws://')) {
-    return 'http://' + trimmed.slice('ws://'.length)
-  }
-  return trimmed
-}
+/** `ws(s)://…` → `http(s)://…` with the route base normalized — see
+ * `relayHttpBase`. Voice routes are HTTP. */
+const wsToHttp = relayHttpBase
 
 async function resolveRemoteAndToken(
   args: ParsedArgs
@@ -161,7 +155,7 @@ async function resolveRemoteAndToken(
   } else if (urls.length === 1) {
     url = urls[0]!
   } else if (urls.length === 0) {
-    throw new Error('No paired relays. Run `hermes-relay pair --remote ws://host:port` first.')
+    throw new Error('No paired relays. Run `hermes-relay pair --remote wss://dashboard.example/api/plugins/hermes-relay/transport` first.')
   } else {
     throw new Error(
       `Multiple paired relays; pass --remote to pick one (${urls.join(', ')}).`
@@ -182,7 +176,7 @@ async function getJson<T>(
   const res = await fetch(httpUrl, {
     method: 'GET',
     headers: {
-      Authorization: `Bearer ${token}`,
+      ...relaySessionHeaders(token),
       Accept: 'application/json'
     }
   })

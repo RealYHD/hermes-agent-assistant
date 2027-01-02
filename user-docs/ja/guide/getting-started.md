@@ -85,7 +85,8 @@ upstream 標準経路は plugin なしでも動作します。Terminal/TUI、通
 メディア、デスクトップツール、拡張 Voice、Relay セッション、任意の
 Device Control には Relay を推奨します。正規コマンドは
 `hermes plugins install Codename-11/hermes-relay/plugin --enable`、
-`hermes relay doctor`、`hermes relay start --no-ssl`、`hermes pair` です。
+`hermes relay doctor`、`hermes pair` です（`hermes relay start` は廃止され、
+Relay は webapp プロセス内の `/api/plugins/hermes-relay` で動作します）。
 
 Web Dashboard の **Relay** で、まず **Connect mobile app**、次に
 **Pair new device** を開き、両方の QR を Android で読み取る方法が推奨です。

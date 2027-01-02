@@ -96,7 +96,11 @@ class PairingRouteOutputTests(unittest.TestCase):
                 self.assertEqual(pair.register_code_command(_args(register_code="ABC123")), 0)
         self.assertIn(receipt, result)
         self.assertIn(receipt, output.getvalue())
-        self.assertIn("Host-only pairing API: http://127.0.0.1:8767", output.getvalue())
+        # Option A: the code-only receipt advertises the dashboard plugin
+        # ingress, not a host-only :8767 pairing API.
+        ingress = f"{pair._relay_plugin_http_base()}{pair.RELAY_PLUGIN_PREFIX}"
+        self.assertIn(f"Pairing ingress     : {ingress}", output.getvalue())
+        self.assertNotIn("Host-only pairing API", output.getvalue())
 
 
 if __name__ == "__main__":

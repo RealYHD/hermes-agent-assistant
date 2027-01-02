@@ -49,17 +49,18 @@ User: "Install the hermes-relay CLI"
 
 ## Prerequisites
 
-1. **The Hermes-Relay server is running on the host** and reachable from this machine. Verify:
+1. **The Hermes webapp is running on the host and serving the relay in-process** (there is no standalone `:8767` server). Verify from this machine:
    ```bash
-   curl -s http://<host>:8767/health
+   curl -s http://<host>:9119/api/plugins/hermes-relay/transport/health
    ```
-   Expect `{"status":"ok","version":"1.1.0"}` or later. If it fails, the user's server is down — stop here and run `/hermes-relay-self-setup` or `/hermes-relay-doctor` on the host instead.
+   On hosts that provision a session token, add `-H "X-Hermes-Session-Token: $HERMES_DASHBOARD_SESSION_TOKEN"` — a `401` means the header is needed.
+   Expect `{"status":"ok","version":"1.1.0"}` or later. If it fails, the host's webapp is down — stop here and run `/hermes-relay-self-setup` or `/hermes-relay-doctor` on the host instead.
 
 2. **One of:**
    - Node.js **≥21** on this machine (for the built-in global `WebSocket`). Verify `node --version` ≥ v21. Older Node refuses to run.
    - A prebuilt `hermes-relay` binary from GitHub Releases (no Node required). Use this path on Windows desktops where Node isn't already installed.
 
-3. **Network path from here to `<host>:8767`.** If the user is roaming (work + home + coffee shop), multi-endpoint pairing (ADR 24) handles it automatically — no prerequisite here.
+3. **Network path from here to the host's Dashboard origin** (`<host>:9119` on LAN, or its published HTTPS origin). If the user is roaming (work + home + coffee shop), multi-endpoint pairing (ADR 24) handles it automatically — no prerequisite here.
 
 ## Procedure
 
@@ -163,7 +164,7 @@ route, exchanges the embedded `relay.code` for a session token, stores it in
 Manual code pairing is still available when you only have a code:
 
 ```bash
-hermes-relay pair --remote ws://<host>:8767
+hermes-relay pair --remote ws://<host>:9119/api/plugins/hermes-relay/transport
 ```
 
 The CLI prompts for the 6-character code and will:
@@ -176,7 +177,7 @@ On success:
 ```
 ✓ Paired. Token stored in ~/.hermes/remote-sessions.json
   Server: 1.1.0
-  Relay:  ws://<host>:8767
+  Relay:  ws://<host>:9119/api/plugins/hermes-relay/transport
   Route:  lan
 ```
 
@@ -254,8 +255,8 @@ Expect the agent to render:
 The key signal: `stdout` contains **your local hostname**, not the server's. That proves the call routed from hermes → relay → WSS → this machine → shell exec → response back. If the agent instead sees the server's hostname (e.g., `hermes-host`), the tool is running on the server — check consent and `/desktop/_ping` from the host:
 
 ```bash
-# On the host
-curl -s "http://127.0.0.1:8767/desktop/_ping?tool=desktop_terminal"
+# On the host (relay runs in-process under the webapp's plugin ingress)
+curl -s "http://127.0.0.1:9119/api/plugins/hermes-relay/desktop/_ping?tool=desktop_terminal"
 ```
 
 `{"connected": true, "advertised_tools": [...]}` means routing works; the issue is upstream in Hermes. `{"connected": false}` means the client isn't attached or consent was denied.
@@ -282,7 +283,7 @@ HERMES_RELAY_AUTH_TIMEOUT_MS=30000 hermes-relay shell
 ### `relay rejected credentials: auth failed` / `disconnected before auth`
 Stored token expired, was revoked on the host, or was typo'd during pairing. Re-pair:
 ```bash
-hermes-relay pair --remote ws://<host>:8767
+hermes-relay pair --remote ws://<host>:9119/api/plugins/hermes-relay/transport
 ```
 
 ### Pasting the pairing code produces weird chars (`[200~F3W7EY[201~`)
@@ -358,11 +359,11 @@ When the user reports a problem, follow this sequence using `desktop_terminal`:
    → if no entry for expected URL: never paired / token purged
    → if expired: re-pair
 
-4. [desktop_terminal] curl -s http://<host>:8767/health
-   → 200 + "ok": server healthy
-   → timeout / refused: server down OR firewall OR wrong URL
+4. [desktop_terminal] curl -s http://<host>:9119/api/plugins/hermes-relay/transport/health
+   → 200 + "ok": webapp up and serving the relay
+   → timeout / refused: webapp down OR firewall OR wrong URL
 
-5. [desktop_terminal] hermes-relay tools --remote ws://<host>:8767 --non-interactive
+5. [desktop_terminal] hermes-relay tools --remote ws://<host>:9119/api/plugins/hermes-relay/transport --non-interactive
    → 46+ toolsets, 17 enabled: tool plumbing intact
    → 0 toolsets: hermes-gateway not registering plugin — run /hermes-relay-self-setup on host
 

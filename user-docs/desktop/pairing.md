@@ -10,21 +10,23 @@ Hermes host, complete this once before minting a pairing code:
 ```bash
 hermes plugins install Codename-11/hermes-relay/plugin --enable
 hermes relay doctor
-hermes relay start --no-ssl
 ```
 
-`--no-ssl` is for a trusted LAN or VPN path. For access outside that network,
-use the [recommended Tailscale or TLS setup](../guide/remote-access.md).
+The relay runs in-process under the Dashboard's `/api/plugins/hermes-relay` —
+`hermes relay start` is retired and only prints *in-process, served by the
+webapp*. Start (or restart) the webapp, then confirm with
+`curl -fsS http://127.0.0.1:9119/api/plugins/hermes-relay/transport/health`.
+For access outside a trusted LAN or VPN, use the
+[recommended Tailscale or TLS setup](../guide/remote-access.md).
 :::
 
 ## Recommended — paste the complete invite
 
 In the Web Dashboard, open **Relay → Pair new device**, choose
 **Hermes-Relay CLI+UI** under **Pairing client**, then click **Copy invite**.
-This includes the existing direct Relay compatibility routes; it does not
-publish a listener. Verify a direct or Secure Link route is reachable from the
-computer. Default Android invites use authenticated Dashboard Relay ingress,
-which CLI+UI does not yet support.
+It advertises the host's routes — the Dashboard-origin Relay ingress among
+them — and never publishes a listener. Verify the route you intend to use is
+reachable from the computer.
 
 On Windows, open **CLI+UI → Hosts → Pair host → Paste invite**, paste the full
 snippet using **Paste** (or Ctrl+V), then click **Import and pair**. The management
@@ -43,8 +45,9 @@ Use the **Relay WebSocket** address for CLI+UI, rather than the Dashboard or
 optional API address. A loopback address such as `127.0.0.1` is host-only.
 The `/relay pair` chat command also shows an address receipt.
 
-Direct Relay routes must be deliberately reachable. A public Dashboard address
-does not publish Relay port `8767`. Pinned Secure Link invites require the full
+Relay rides the Dashboard origin. A public Dashboard address publishes only
+the same-origin `/api/plugins/hermes-relay` path — there is no Relay port to
+publish. Pinned Secure Link invites require the full
 invite flow; use **Paste invite** in the management UI or `--pair-qr` in the CLI.
 The management UI's **URL + code** form does not import pins.
 
@@ -72,13 +75,13 @@ Use this only when the full invite cannot be copied.
 SSH into your Hermes host (or use any terminal already on it):
 
 ```bash
-hermes pair --ttl 600 --legacy-direct-relay
+hermes pair --ttl 600
 ```
 
 Output:
 ```
-  Direct Relay / LAN
-    Relay WebSocket: ws://192.168.1.50:8767 (WS, port 8767)
+  Internal / LAN
+    Relay WebSocket: ws://192.168.1.50:9119/api/plugins/hermes-relay/transport (WS, port 9119)
 ```
 
 The code is valid for **10 minutes** (the default) and **single-use**. After first successful pair it's consumed. Adjust TTL (how long the minted session token stays valid) with `--ttl 86400` (1 day), `--ttl 2592000` (30 days), etc. — `0` means never expire (not recommended outside LAN).
@@ -90,18 +93,18 @@ If you don't have shell access to the host, run this from a Hermes chat session 
 On your laptop/workstation:
 
 ```bash
-hermes-relay pair --remote ws://<host>:8767
+hermes-relay pair --remote ws://<host>:9119/api/plugins/hermes-relay/transport
 ```
 
 Replace `<host>` with:
-- A LAN IP (`192.168.1.100`)
-- A Tailscale tailnet hostname (`hermes.tail1234.ts.net`) — use `wss://` if tailscale serve is on
-- A public URL (`wss://hermes.example.com`) — Cloudflare Tunnel, Caddy, nginx, etc.
+- A LAN IP (`192.168.1.100`) on the Dashboard port (`9119`)
+- A Tailscale tailnet hostname — use `wss://` with the dedicated HTTPS listener, e.g. `wss://hermes.tail1234.ts.net:10443/api/plugins/hermes-relay/transport`
+- A public URL (`wss://hermes.example.com/api/plugins/hermes-relay/transport`) — Cloudflare Tunnel, Caddy, nginx, etc.
 
 The CLI prompts:
 
 ```
-Relay: ws://<host>:8767
+Relay: ws://<host>:9119/api/plugins/hermes-relay/transport
 Need a pairing code — run `hermes pair` (or `/hermes-relay-pair`) on the relay host.
 (Paste works; cleaned code shown before submit.)
 
@@ -112,18 +115,22 @@ Type or paste `F3W7EY`. On success:
 
 ```
   → using code: F3W7EY
-Pairing with ws://<host>:8767…
+Pairing with ws://<host>:9119/api/plugins/hermes-relay/transport…
 ✓ Paired. Token stored in ~/.hermes/remote-sessions.json
   server: 1.2.0
-  relay:  ws://<host>:8767
+  relay:  ws://<host>:9119/api/plugins/hermes-relay/transport
   route:  lan
   tip: add --grant-tools to also enable desktop tools (needed for `daemon`).
 ```
 
 Subsequent `hermes-relay` commands reuse the stored token. When that token nears its expiry, the CLI warns you (on a TTY) before the next command would fail and prints the exact re-pair command — so an expired session never just silently breaks.
 
-::: tip Port default
-A bare `ws://<host>` with no port defaults to `:8767` (the relay's default), and the CLI tells you it did. A `wss://<host>` is left untouched — it's usually a reverse-proxy / Tailscale Serve front on `:443` — so include the port explicitly if your secure relay listens elsewhere.
+::: tip Include the full relay path
+Relay has no port of its own — it rides the Dashboard origin. Pass the full
+transport URL: `ws://<host>:9119/api/plugins/hermes-relay/transport` on LAN, or
+`wss://<host>/api/plugins/hermes-relay/transport` behind a TLS front
+(reverse proxy on `:443`, or Tailscale's dedicated `:10443`), rather than
+relying on a default port.
 :::
 
 ## First use
@@ -159,7 +166,7 @@ Some terminals (Windows Terminal, WezTerm, older iTerm2) wrap pasted content in 
 You can also skip the prompt entirely by passing the code positionally:
 
 ```bash
-hermes-relay pair F3W7EY --remote ws://<host>:8767
+hermes-relay pair F3W7EY --remote ws://<host>:9119/api/plugins/hermes-relay/transport
 ```
 
 ## Multi-endpoint pairing (ADR 24)
@@ -181,24 +188,27 @@ routes. Broker failure never enables plain transport.
 
 ```
 Probing 3 endpoint(s)…
-  ✓ [1/3] lan ws://192.168.1.50:8767 145ms
-  · [2/3] tailscale ws://hermes.tail1234.ts.net:8767 — timeout
-  → picked lan endpoint ws://192.168.1.50:8767
+  ✓ [1/3] lan ws://192.168.1.50:9119/api/plugins/hermes-relay/transport 145ms
+  · [2/3] tailscale wss://hermes.tail1234.ts.net:10443/api/plugins/hermes-relay/transport — timeout
+  → picked lan endpoint ws://192.168.1.50:9119/api/plugins/hermes-relay/transport
 ```
 
 On the server:
 
 ```bash
-# Advertised routes plus the explicit direct Relay compatibility listener
-hermes pair --mode auto --legacy-direct-relay
+# Advertised routes (Dashboard-origin Relay ingress)
+hermes pair --mode auto
 
 # Trusted LAN fallback
-hermes pair --mode lan --legacy-direct-relay
+hermes pair --mode lan
 ```
 
-For public direct Relay access, configure a deliberate TLS reverse-proxy route
-first. A Dashboard origin alone is insufficient. Secure Link invites carry
-their own paired certificate trust and can use the CLI invite flow.
+For remote access, publish the Dashboard origin with a deliberate TLS route
+first — Tailscale's dedicated HTTPS `:10443` or a reverse proxy — because the
+relay is served from that origin and there is no direct Relay port. The
+`--legacy-direct-relay` flag from the retired direct-Relay era has nothing to
+publish. Secure Link invites carry their own paired certificate trust and can
+use the CLI invite flow.
 
 Copy the printed invite URL and paste it to the CLI:
 
@@ -225,7 +235,7 @@ If your stored token expires, was revoked, or you want a fresh start:
 rm ~/.hermes/remote-sessions.json  # or delete just this URL's entry
 
 # mint a fresh code on the server, then:
-hermes-relay pair --remote ws://<host>:8767
+hermes-relay pair --remote ws://<host>:9119/api/plugins/hermes-relay/transport
 ```
 
 ## Inspect stored sessions
